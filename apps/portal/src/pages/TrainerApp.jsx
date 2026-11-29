@@ -32,6 +32,8 @@ import ExThumb from '../components/ExThumb'
 import MemberDietView from './trainer/MemberDietView'
 import AttendancePolicyEditor from './trainer/AttendancePolicyEditor'
 import MemberList from './trainer/MemberList'
+import ShareCardSheet from '../components/ShareCardSheet'
+import { maskName, formatVolume, summarizeExercises, firstCommentSentence, cardDateStr } from '../lib/shareCard'
 import { Link } from 'react-router-dom'
 import { EXERCISE_DB } from '../lib/exercises'
 import { exerciseIllustration } from '../lib/exerciseIllustrations'
@@ -1288,6 +1290,7 @@ export default function TrainerApp() {
   const [historyHasMore, setHistoryHasMore] = useState(true)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyFiltered, setHistoryFiltered] = useState(null) // null = 페이징 목록 사용
+  const [shareCard, setShareCard] = useState(null) // 발송기록 → SNS 공유 카드 { base, fileName }
 
   // Settings tab — leaderboard
   const [leaderboard, setLeaderboard] = useState(null)
@@ -2076,6 +2079,29 @@ export default function TrainerApp() {
     setHistoryHasMore(rows.length === 20)
     setHistoryFiltered(null)
     setHistoryLoading(false)
+  }
+
+  // 발송기록 한 건 → SNS 공유 카드 (목록엔 본문이 없어 누를 때 그 일지만 불러온다)
+  async function openShareCard(l) {
+    const { data, error } = await supabase.from('logs')
+      .select('id, created_at, session_number, content, exercises_data, workout_session:workout_sessions(exercises)')
+      .eq('id', l.id).single()
+    if (error || !data) { showToast('일지를 불러오지 못했어요'); return }
+    const name = l.members?.name || memberById.get(l.member_id)?.name || ''
+    const ex = summarizeExercises(data.workout_session?.exercises || data.exercises_data)
+    const summary = ex.count ? `${ex.count}종목${ex.volume ? ' · 총 볼륨 ' + formatVolume(ex.volume).short : ''}` : ''
+    setShareCard({
+      fileName: `ownapp-${data.session_number || ''}회차.png`,
+      base: {
+        dateStr: cardDateStr(data.created_at),
+        maskedName: maskName(name),
+        sessionNumber: data.session_number,
+        summary,
+        rows: ex.rows,
+        coachName: trainer?.name || '',
+        autoComment: firstCommentSentence(data.content, name),
+      },
+    })
   }
 
   async function loadMoreHistory() {
@@ -4653,6 +4679,7 @@ export default function TrainerApp() {
           iOS 앱에선 띄우지 않음: 관리자 공지에 '베타'·'Google Play/안드로이드 출시' 같은 문구가 들어가
           App Store 2.2(베타)·2.3.10(타 플랫폼 언급)으로 반려됨(2026-10-15). 공지 내용은 관리자가 수시로 바꾸므로 코드로 차단. */}
       {!isNativeApp() && <LoginNoticeModal target="trainer" />}
+      {shareCard && <ShareCardSheet kind="trainer" base={shareCard.base} fileName={shareCard.fileName} onClose={() => setShareCard(null)} />}
       <div className="topbar-t">
         <div className="topbar-left">
           <Link to="/" aria-label="처음 화면" className="topbar-home"><Icon name="home" size={20} /></Link>
@@ -4848,6 +4875,18 @@ export default function TrainerApp() {
                         onMouseEnter={e=>{ e.currentTarget.style.borderColor='#60a5fa'; e.currentTarget.style.color='#60a5fa' }}
                         onMouseLeave={e=>{ e.currentTarget.style.borderColor='var(--border)'; e.currentTarget.style.color='var(--text-muted)' }}
                       ><span style={{display:'inline-flex',alignItems:'center',gap:'4px'}}><Icon name="link" size={14} />링크 복사</span></button>
+
+                      {/* SNS 공유 이미지 */}
+                      <button
+                        onClick={e => { e.stopPropagation(); openShareCard(l) }}
+                        style={{
+                          flexShrink:0,background:'none',
+                          border:'1.5px solid var(--border)',
+                          borderRadius:'8px',padding:'5px 10px',
+                          fontSize:'11px',fontWeight:700,color:'var(--text)',
+                          cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',
+                        }}
+                      ><span style={{display:'inline-flex',alignItems:'center',gap:'4px'}}><Icon name="share" size={14} />공유</span></button>
                     </div>
                   )
                 })}

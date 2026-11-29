@@ -17,6 +17,8 @@ import { compressImage } from '@trainer-log/shared/lib/imageCompress'
 import { removeStorageOnError } from '@trainer-log/shared/lib/storageCleanup'
 // dev 전용 — 회원 변화 공유(비포애프터) (배포엔 미노출, import.meta.env.DEV 게이팅)
 import TransformationsShare from './member/TransformationsShare'
+import ShareCardSheet from '../components/ShareCardSheet'
+import { formatVolume, summarizeExercises, weekStreak, cardDateStr } from '../lib/shareCard'
 import MemberAttendanceView from './member/MemberAttendanceView'
 import MemberBooking from './member/MemberBooking'
 import { useAppShell, useResumeRefresh, mergeLatest, appendUnique } from '../lib/appShell'
@@ -110,6 +112,7 @@ export default function MemberPortal() {
   const [logRatings, setLogRatings]   = useState({}) // logId → 선택한 평점 (1~5, pending)
   const [ratingSaving, setRatingSaving] = useState(null) // 저장 중인 logId
   const [healthRecords, setHealthRecords] = useState([])
+  const [shareCard, setShareCard] = useState(null) // 수업일지 → 오운완 공유 카드 { base, fileName }
   const [dietRecords, setDietRecords] = useState([])
   const [selectedSleep, setSelectedSleep] = useState(null)
   const [authUser, setAuthUser] = useState(null)
@@ -863,6 +866,42 @@ export default function MemberPortal() {
 
   function copyLog(i) { navigator.clipboard.writeText(memberLogs[i].content).then(()=>showToast('✓ 복사됐어요!')) }
 
+  // 수업일지 한 건 → 오운완 공유 카드. 체중은 숫자 없이 변화량 · 추이만 (기본 꺼짐)
+  async function openShareCard(l) {
+    const ex = summarizeExercises(l.workout_session?.exercises || l.exercises_data)
+    const logDay = new Date(l.created_at).toLocaleDateString('sv-SE')
+    let streak = 0
+    try {
+      const { data } = await supabase.from('attendance').select('attended_date')
+        .eq('member_id', member.id).eq('status', 'attended').lte('attended_date', logDay)
+        .order('attended_date', { ascending: false }).limit(120)
+      streak = weekStreak((data || []).map(r => r.attended_date), logDay)
+    } catch (e) { console.warn('[openShareCard attendance]', e?.message) }
+    // 체중: 8주 안 기록 (오래된 → 최근). 줄었을 때만 고를 수 있게
+    const since = new Date(Date.now() - 56 * 864e5).toLocaleDateString('sv-SE')
+    const ws = healthRecords.filter(r => r.record_date >= since && parseFloat(r.morning_weight ?? r.weight) > 0)
+      .map(r => parseFloat(r.morning_weight ?? r.weight)).reverse()
+    const startW = parseFloat(member.start_weight) || ws[0]
+    const lastW = ws[ws.length - 1]
+    const diff = startW && lastW ? Math.round((lastW - startW) * 10) / 10 : 0
+    const topName = ex.topName.length > 7 ? ex.topName.slice(0, 6) + '…' : ex.topName
+    setShareCard({
+      fileName: `ownapp-오운완-${logDay}.png`,
+      base: {
+        dateStr: cardDateStr(l.created_at),
+        volume: formatVolume(ex.volume),
+        sub: ex.count ? `${ex.count}종목 · ${ex.sets}세트` : `${l.session_number}회차 수업`,
+        sessionsValue: `${l.session_number}회`,
+        streakValue: streak >= 2 ? `${streak}주째` : '',
+        topLabel: `${topName} 최고`,
+        topValue: ex.topWeight ? `${ex.topWeight}kg` : '',
+        weightValue: diff < 0 ? `−${Math.abs(diff)}kg` : '',
+        trend: diff < 0 && ws.length >= 2 ? ws : null,
+        trendLabel: '감량 추이 · 8주',
+      },
+    })
+  }
+
   function downloadPDF(i) {
     const log = memberLogs[i]
     const d = new Date(log.created_at)
@@ -1300,6 +1339,7 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
       {/* 로그인 후 공지 (admin login_notice 설정 시) — 회원 화면 진입 시 1회 */}
       {/* iOS 앱에선 관리자 공지 미노출 (App Store 2.2·2.3.10 — TrainerApp 동일 사유) */}
       {!isNativeApp() && <LoginNoticeModal target="member" />}
+      {shareCard && <ShareCardSheet kind="member" base={shareCard.base} fileName={shareCard.fileName} onClose={() => setShareCard(null)} />}
       <div className="m-topbar">
         <div className="m-topbar-title">오<span>운</span></div>
         <div style={{display:'flex',alignItems:'center',gap:'2px'}}>
@@ -1675,6 +1715,15 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
                         </svg>
                         텍스트 복사
                       </button>
+                    </div>
+
+                    {/* 오운완 공유 (SNS 이미지) */}
+                    <div style={{padding:'0 16px 12px'}}>
+                      <button onClick={()=>openShareCard(l)} style={{
+                        width:'100%', height:'44px', borderRadius:'12px', border:'none',
+                        background:'#C8F135', color:'#111827', fontFamily:'inherit',
+                        fontSize:'14px', fontWeight:700, cursor:'pointer',
+                      }}>오운완 공유하기</button>
                     </div>
 
                     {/* ── 수업 평점 ── */}
