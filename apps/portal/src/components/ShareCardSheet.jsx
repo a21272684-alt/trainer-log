@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { renderShareCard, shareImage, saveImage } from '../lib/shareCard'
 import { isNativeApp } from '../lib/nativeAuth'
 import { useToast } from '@trainer-log/shared/components/common/Toast'
+import { trackEvent } from '@trainer-log/shared/lib/analytics'
 
 const INK = '#111827', SUB = '#4B5563', LIME = '#c8f135'
 
@@ -48,9 +49,13 @@ export default function ShareCardSheet({ kind, base, fileName, onClose }) {
     setBusy(true)
     const r = await shareImage(blob, fileName)
     setBusy(false)
+    if (r === 'shared') track('share')
     if (r === 'unsupported') showToast(isNativeApp() ? '이 기기에선 공유 창을 열 수 없어요' : '이 기기에선 공유 창을 열 수 없어요. 이미지로 저장해 주세요')
     else if (r === 'error') showToast('공유하지 못했어요. 다시 시도해 주세요')
   }
+
+  // GA4: 이미 등록된 맞춤 측정기준(feature · cta)만 써서 보고서에 바로 보이게
+  const track = cta => trackEvent('share', { feature: kind === 'trainer' ? 'trainer_card' : 'member_card', cta })
 
   const set = (k, v) => setO(prev => ({ ...prev, [k]: v }))
   const seg = (active) => ({
@@ -112,7 +117,7 @@ export default function ShareCardSheet({ kind, base, fileName, onClose }) {
           </button>
           {/* iOS 앱(WKWebView)은 파일 내려받기가 안 돼서 저장 버튼을 숨긴다 */}
           {!isNativeApp() && (
-            <button type="button" onClick={() => blob && saveImage(blob, fileName)} disabled={!blob}
+            <button type="button" onClick={() => { if (!blob) return; saveImage(blob, fileName); track('save') }} disabled={!blob}
               style={{ height: '46px', border: '1px solid #D1D5DB', borderRadius: '12px', background: '#ffffff', color: INK, fontFamily: 'inherit', fontSize: '15px', fontWeight: 500, cursor: 'pointer' }}>
               이미지로 저장
             </button>
