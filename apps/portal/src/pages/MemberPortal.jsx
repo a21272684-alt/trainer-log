@@ -2560,6 +2560,11 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
             textDecoration:'underline',cursor:'pointer',fontFamily:'inherit'}}>
           계정 삭제
         </button>
+        {/* 개인정보처리방침 · 이용약관 — 회원 화면에서도 언제든 볼 수 있게 (앱 심사 · 개인정보보호법) */}
+        <div style={{display:'flex',justifyContent:'center',gap:'14px',marginTop:'6px'}}>
+          <Link to="/privacy" style={{color:'#6B7280',fontSize:'11.5px',fontWeight:600,textDecoration:'none',padding:'6px 2px'}}>개인정보처리방침</Link>
+          <Link to="/terms" style={{color:'#6B7280',fontSize:'11.5px',fontWeight:600,textDecoration:'none',padding:'6px 2px'}}>이용약관</Link>
+        </div>
       </div>
 
       </div>{/* ↑ 당겨서 새로고침으로 내려오는 탭 내용 묶음 끝 — 아래 모달들은 position:fixed 라 묶음 밖에 둔다 */}
