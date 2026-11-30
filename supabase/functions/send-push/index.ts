@@ -21,12 +21,8 @@ Deno.serve(async () => {
     .eq('sent', false)
     .lte('scheduled_at', new Date().toISOString())
 
-  if (!notifications?.length) {
-    return new Response(JSON.stringify({ sent: 0 }), { headers: { 'Content-Type': 'application/json' } })
-  }
-
   let sent = 0
-  for (const notif of notifications) {
+  for (const notif of notifications ?? []) {
     const sub = notif.push_subscriptions
     if (!sub) continue
     try {
@@ -41,5 +37,34 @@ Deno.serve(async () => {
     }
   }
 
-  return new Response(JSON.stringify({ sent }), { headers: { 'Content-Type': 'application/json' } })
+  // 회원 알림 (104) — 새 수업일지 · 수업 신청 결과 · 수업 전날
+  const { data: memberNotifs } = await supabase
+    .from('member_notifications')
+    .select('*, member_push_subscriptions!inner(endpoint, p256dh, auth)')
+    .eq('sent', false)
+    .lte('scheduled_at', new Date().toISOString())
+
+  let memberSent = 0
+  for (const notif of memberNotifs ?? []) {
+    const sub = notif.member_push_subscriptions
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        JSON.stringify({ title: notif.title, body: notif.body, tag: notif.dedupe_key, data: { url: notif.url } })
+      )
+      await supabase.from('member_notifications').update({ sent: true }).eq('id', notif.id)
+      memberSent++
+    } catch (err) {
+      // 구독이 만료됐으면(앱 삭제 · 권한 해제) 구독을 지운다 → 대기 알림도 같이 지워짐
+      // deno-lint-ignore no-explicit-any
+      const code = (err as any)?.statusCode
+      if (code === 404 || code === 410) {
+        await supabase.from('member_push_subscriptions').delete().eq('member_id', notif.member_id)
+      } else {
+        console.error('member push failed', notif.id, err)
+      }
+    }
+  }
+
+  return new Response(JSON.stringify({ sent, memberSent }), { headers: { 'Content-Type': 'application/json' } })
 })

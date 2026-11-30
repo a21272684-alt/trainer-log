@@ -21,16 +21,19 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(payload.title, options))
 })
 
-// 알림 클릭 → 앱 탭으로 포커스 이동
+// 알림 클릭 → 앱 탭으로 포커스 이동 (회원 알림은 data.url 의 화면으로 연다)
 self.addEventListener('notificationclick', e => {
   e.notification.close()
+  const url = e.notification.data?.url
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const client of list) {
-        if (client.url.includes(self.location.origin) && 'focus' in client)
+        if (client.url.includes(self.location.origin) && 'focus' in client) {
+          if (url && 'navigate' in client) return client.navigate(url).then(c => (c || client).focus())
           return client.focus()
+        }
       }
-      return clients.openWindow('/')
+      return clients.openWindow(url || '/')
     })
   )
 })

@@ -24,6 +24,47 @@ export async function subscribeToPush(trainerId) {
   return sub
 }
 
+// ── 회원 알림 (104) ──────────────────────────────────────────
+// 이 기기에서 웹 푸시를 받을 수 있는지 (iOS 앱 WKWebView · 홈 화면에 안 넣은 아이폰 Safari 는 불가)
+export const memberPushSupported = () =>
+  typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+
+// 권한 요청 → 구독 저장. 거절하면 false
+export async function subscribeMemberPush(memberId) {
+  const perm = await Notification.requestPermission()
+  if (perm !== 'granted') return false
+  const reg = await navigator.serviceWorker.ready
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(import.meta.env.VITE_VAPID_PUBLIC_KEY)
+  })
+  const json = sub.toJSON()
+  const { error } = await supabase.from('member_push_subscriptions').upsert({
+    member_id: memberId,
+    endpoint: json.endpoint,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'member_id' })
+  if (error) throw error
+  return true
+}
+
+// 저장된 구독 + 종류별 설정 (없으면 null)
+export async function getMemberPush(memberId) {
+  const { data } = await supabase.from('member_push_subscriptions')
+    .select('notify_log, notify_booking, notify_reminder')
+    .eq('member_id', memberId).maybeSingle()
+  return data || null
+}
+
+export async function setMemberPushPref(memberId, key, value) {
+  const { error } = await supabase.from('member_push_subscriptions')
+    .update({ [key]: value, updated_at: new Date().toISOString() })
+    .eq('member_id', memberId)
+  if (error) throw error
+}
+
 export async function scheduleNotification(trainerId, block, memberName, notifMinutes) {
   // B-001: block / block.start / block.date 가 undefined 면 .split / new Date 가
   // TypeError 던져 앱 크래시 가능 → 앞단 가드 추가.
