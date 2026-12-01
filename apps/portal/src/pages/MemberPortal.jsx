@@ -18,6 +18,8 @@ import { removeStorageOnError } from '@trainer-log/shared/lib/storageCleanup'
 // dev 전용 — 회원 변화 공유(비포애프터) (배포엔 미노출, import.meta.env.DEV 게이팅)
 import TransformationsShare from './member/TransformationsShare'
 import ShareCardSheet from '../components/ShareCardSheet'
+import MemberNotifySheet from '../components/MemberNotifySheet'
+import { memberPushSupported, subscribeMemberPush, getMemberPush } from '../lib/push'
 import { formatVolume, summarizeExercises, weekStreak, cardDateStr } from '../lib/shareCard'
 import MemberAttendanceView from './member/MemberAttendanceView'
 import MemberBooking from './member/MemberBooking'
@@ -101,7 +103,8 @@ export default function MemberPortal() {
   const [unregistered, setUnregistered] = useState(null)
   const [loggedIn, setLoggedIn] = useState(false)
   const [member, setMember] = useState(null)
-  const [tab, setTab] = useState('logs')
+  // 알림을 누르고 들어오면 ?tab= 의 탭으로 연다 (회원 푸시 104)
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'booking' ? 'booking' : 'logs')
   const [showTransformShare, setShowTransformShare] = useState(false) // dev 전용 변화 공유
   const [showAttendance, setShowAttendance] = useState(false) // 출결 내역·정책
   const [memberLogs, setMemberLogs] = useState([])
@@ -449,6 +452,31 @@ export default function MemberPortal() {
     if (!member?.id) return
     supabase.rpc('get_booking_info').then(({ data, error }) => { if (!error) setBookingInfo(data) })
   }, [member?.id])
+
+  // 회원 푸시 알림(104) — iOS 앱은 1.1(APNs) 전까지 숨김
+  const PUSH_UI = !isNativeApp()
+  const [pushPrefs, setPushPrefs] = useState(undefined) // undefined=불러오는 중, null=안 켬
+  const [notifySheet, setNotifySheet] = useState(false)
+  const [pushPromptHidden, setPushPromptHidden] = useState(() => { try { return localStorage.getItem('oun_member_push_prompt') === 'hidden' } catch { return false } })
+  useEffect(() => {
+    if (!member?.id || !PUSH_UI || !memberPushSupported()) return
+    getMemberPush(member.id).then(setPushPrefs)
+  }, [member?.id])
+  const showPushPrompt = PUSH_UI && memberPushSupported() && pushPrefs === null && !pushPromptHidden && Notification.permission !== 'denied'
+  function hidePushPrompt() {
+    setPushPromptHidden(true)
+    try { localStorage.setItem('oun_member_push_prompt', 'hidden') } catch { /* 저장 못 해도 이번엔 숨김 */ }
+  }
+  async function enableMemberPush() {
+    try {
+      const ok = await subscribeMemberPush(member.id)
+      if (!ok) { showToast('알림이 허용되지 않았어요. 휴대폰 설정에서 바꿀 수 있어요'); hidePushPrompt(); return }
+      setPushPrefs({ notify_log: true, notify_booking: true, notify_reminder: true })
+      showToast('알림을 켰어요')
+    } catch {
+      showToast('알림을 켜지 못했어요. 다시 시도해 주세요')
+    }
+  }
 
   useEffect(() => {
     if (tab === 'workout' && member) {
@@ -1339,10 +1367,19 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
       {/* 로그인 후 공지 (admin login_notice 설정 시) — 회원 화면 진입 시 1회 */}
       {/* iOS 앱에선 관리자 공지 미노출 (App Store 2.2·2.3.10 — TrainerApp 동일 사유) */}
       {!isNativeApp() && <LoginNoticeModal target="member" />}
+      {notifySheet && (
+        <MemberNotifySheet memberId={member.id} prefs={pushPrefs || null} showBooking={!!bookingInfo?.enabled}
+          onEnable={enableMemberPush} onPrefsChange={setPushPrefs} onClose={() => setNotifySheet(false)} showToast={showToast} />
+      )}
       {shareCard && <ShareCardSheet kind="member" base={shareCard.base} fileName={shareCard.fileName} onClose={() => setShareCard(null)} />}
       <div className="m-topbar">
         <div className="m-topbar-title">오<span>운</span></div>
         <div style={{display:'flex',alignItems:'center',gap:'2px'}}>
+          {PUSH_UI && (
+            <button type="button" className="m-chip-btn" onClick={() => setNotifySheet(true)} title="알림 설정">
+              <Icon name="bell" size={15} strokeWidth={2.2} />알림
+            </button>
+          )}
           <button type="button" className="m-chip-btn" onClick={openInquiryChat} title="1:1 문의 (카카오 채널)">
             <Icon name="message" size={15} strokeWidth={2.2} />문의
           </button>
@@ -1370,6 +1407,27 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
       {/* ── 수업일지 ── */}
       {tab === 'logs' && (
         <div className="m-page">
+
+          {/* 회원 푸시 알림 — 처음 한 번 안내 (켜거나 '나중에' 누르면 다시 안 보임) */}
+          {showPushPrompt && (
+            <div style={{background:'#fff',border:'1.5px solid #c8f135',borderRadius:'14px',padding:'16px',marginBottom:'14px',display:'flex',flexDirection:'column',gap:'12px'}}>
+              <div style={{display:'flex',gap:'12px',alignItems:'flex-start'}}>
+                <span style={{width:'40px',height:'40px',borderRadius:'12px',background:'#F1FAD2',color:'#3f6212',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                  <Icon name="bell" size={20} strokeWidth={2.2} />
+                </span>
+                <div>
+                  <div style={{fontSize:'15px',fontWeight:700,color:'#111827'}}>수업 소식을 알림으로 받아 보세요</div>
+                  <div style={{fontSize:'13px',lineHeight:1.55,color:'#4B5563',marginTop:'3px'}}>새 수업일지가 오거나 수업 신청이 확정되면 바로 알려드려요. 수업 전날에도 미리 알려드려요.</div>
+                </div>
+              </div>
+              <div style={{display:'flex',gap:'8px'}}>
+                <button type="button" onClick={enableMemberPush}
+                  style={{flex:1,height:'44px',border:'none',borderRadius:'10px',background:'#c8f135',color:'#111827',fontSize:'14px',fontWeight:700,fontFamily:'inherit',cursor:'pointer'}}>알림 켜기</button>
+                <button type="button" onClick={hidePushPrompt}
+                  style={{width:'96px',height:'44px',border:'1.5px solid #E1E4D9',borderRadius:'10px',background:'#fff',color:'#4B5563',fontSize:'14px',fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>나중에</button>
+              </div>
+            </div>
+          )}
 
           {/* dev 전용 — 내 변화 공유 진입 (배포 앱엔 미노출, 공개 시점 사용자 통제) */}
           {import.meta.env.DEV && (
