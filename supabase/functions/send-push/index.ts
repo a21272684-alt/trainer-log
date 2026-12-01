@@ -1,13 +1,17 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 // @ts-ignore
-import webpush from 'npm:web-push'
+import * as webpushModule from 'npm:web-push@3.6.7'
+// 재배포 때 기본 내보내기(default)가 없어 부팅 실패했던 적 있음 → 둘 다 받는다
+// deno-lint-ignore no-explicit-any
+const webpush = (webpushModule as any).default ?? webpushModule
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 // 2026-08: 레거시 service_role 키 비활성화 → 새 secret 키(SB_SECRET_KEY) 우선 사용, 없으면 기존값 폴백
-const SERVICE_ROLE_KEY = Deno.env.get('SB_SECRET_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY')!
-const VAPID_PRIVATE_KEY = Deno.env.get('VAPID_PRIVATE_KEY')!
-const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT')!
+// 시크릿 붙여넣기 때 섞인 공백 · 줄바꿈 제거 (운영 배포본과 동일)
+const SERVICE_ROLE_KEY = (Deno.env.get('SB_SECRET_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim()
+const VAPID_PUBLIC_KEY = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').replace(/\s/g, '')
+const VAPID_PRIVATE_KEY = (Deno.env.get('VAPID_PRIVATE_KEY') ?? '').replace(/\s/g, '')
+const VAPID_SUBJECT = (Deno.env.get('VAPID_SUBJECT') ?? '').trim()
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)
 
