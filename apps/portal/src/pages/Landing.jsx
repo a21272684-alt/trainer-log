@@ -576,7 +576,7 @@ export default function Landing() {
           </div>
           <div style={{display:'flex',gap:'8px',alignItems:'center'}}>
             <Link to="/trainer" onClick={() => trackEvent('cta_click', { cta: 'trainer', position: 'header' })} style={{fontSize:'13px',fontWeight:700,padding:'7px 16px',borderRadius:'9px',background:'#111827',color:'#fff',textDecoration:'none'}}>트레이너 앱</Link>
-            <Link to="/member" onClick={() => trackEvent('cta_click', { cta: 'member', position: 'header' })} style={{fontSize:'13px',fontWeight:700,padding:'7px 16px',borderRadius:'9px',background:'#c8f135',color:'#111',textDecoration:'none'}}>회원 포털</Link>
+            <Link to="/member" onClick={() => trackEvent('cta_click', { cta: 'member', position: 'header' })} style={{fontSize:'13px',fontWeight:700,padding:'7px 16px',borderRadius:'9px',background:'#c8f135',color:'#111',textDecoration:'none'}}>회원 앱</Link>
           </div>
         </div>
       </nav>
@@ -647,7 +647,7 @@ export default function Landing() {
               <Link to="/member" onClick={() => trackEvent('cta_click', { cta: 'member', position: 'hero' })} style={{background:'transparent',color:'#0f172a',
                 padding:'15px 26px',borderRadius:'13px',fontWeight:700,fontSize:'14px',
                 textDecoration:'none',border:'1.5px solid #cbd5e1',letterSpacing:'-0.3px'}}>
-                회원 포털
+                회원 앱
               </Link>
             </div>
             <div className="ld-rise ld-hero-checks" style={{animationDelay:'330ms',
@@ -1429,7 +1429,7 @@ export default function Landing() {
               )
             })()}
 
-            {/* 회원 포털 */}
+            {/* 회원 앱 */}
             {(() => {
               const v = portalButtons.member
               const state = v === true ? 'show' : v === false ? 'coming_soon' : (v || 'show')
@@ -1625,7 +1625,7 @@ export default function Landing() {
             const linkStyle = {fontSize:'12px',color:'#475569',textDecoration:'none'}
             const items = [
               { key: 'trainer',   to: '/trainer',   label: '트레이너 앱' },
-              { key: 'member',    to: '/member',    label: '회원 포털' },
+              { key: 'member',    to: '/member',    label: '회원 앱' },
               // 커뮤니티는 운영(prod)에선 숨김, 로컬 dev 에서만 노출
               ...(import.meta.env.DEV ? [{ key: 'community', to: '/community', label: '커뮤니티' }] : []),
               { key: 'crm',       to: '/crm',       label: '헬스장 CRM' },
