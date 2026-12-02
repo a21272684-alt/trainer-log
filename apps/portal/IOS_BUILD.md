@@ -32,9 +32,9 @@ ownapp.kr 웹앱을 **Capacitor 네이티브 셸**로 감싸 App Store 에 올�
 
 - [ ] 1. **최신 코드 받기** — A-1 폴더에서 `git pull` → `npm install` → A-2 웹 빌드 → A-3 `npx cap sync ios`.
       `ios/` 프로젝트는 저장소에 들어 있으니 새로 만들지 않는다 (`npx cap add ios` 금지).
-- [ ] 2. **버전 올리기** — Xcode → `App` 타겟 → General → **Version `1.1`**, **Build** 는 지난번보다 큰
-      숫자 (1.0 은 빌드 2 로 출시 → `3`).
-- [ ] 3. **A-5b 화면 끝 튕김 끄기** 적용.
+- [x] 2. **버전 올리기** — 코드에 반영됨 (2026-12-02): Version `1.1`, Build `3` (`project.pbxproj`).
+      Xcode → `App` 타겟 → General 에서 1.1 / 3 으로 보이는지만 확인. 업로드가 거절돼 다시 올릴 땐 Build 를 1 올린다.
+- [x] 3. **A-5b 화면 끝 튕김 끄기** — 코드에 반영됨 (2026-12-02, `SceneDelegate.swift`). 따로 할 일 없음.
 - [ ] 4. **A-6 실기기 테스트** — 4번(화면 끝 튕김) 항목 포함.
 - [ ] 5. **A-7 아카이브 + 업로드.**
 - [ ] 6. **B-3 스토어 이름 · 부제 · 키워드 바꾸기** (오운 운영자, App Store Connect 에서 1.1 버전 만들 때).
@@ -91,34 +91,15 @@ npx cap open ios     # Xcode 열기 (필요할 때만)
 - **오프라인 화면**: 네트워크 실패 시 흰 화면 대신 `public/offline.html` 표시
   (`capacitor.config.json` 의 `server.errorPath`)
 
-### A-5b. 화면 끝 튕김 끄기 (2026-11-16 추가 — 다음 업데이트 빌드부터)
+### A-5b. 화면 끝 튕김 끄기 (2026-11-16 추가 — 1.1 빌드부터, **코드에 이미 반영됨**)
 아이폰 앱에서 화면 맨 위·맨 아래를 넘겨 밀면 화면 전체가 튕기면서 **위 메뉴줄 · 아래 탭까지 같이 끌려간다**
-(앱이 웹페이지처럼 보임). 안드로이드는 웹 수정(#180)으로 해결됐지만, 아이폰의 튕김은 앱 껍데기(WKWebView 의
-스크롤 뷰)가 직접 하는 것이라 웹으로는 끌 수 없어 네이티브 설정이 필요하다. 맨 위에서 당기는 동작은 웹의
-'당겨서 새로고침'(#181)이 처리하므로 튕김을 꺼도 새로고침은 그대로 된다.
+(앱이 웹페이지처럼 보임). 아이폰의 튕김은 앱 껍데기(WKWebView 의 스크롤 뷰)가 직접 하는 것이라 웹으로는 끌 수 없다.
+맨 위에서 당기는 동작은 웹의 '당겨서 새로고침'(#181)이 처리하므로 튕김을 꺼도 새로고침은 그대로 된다.
 
-1. Xcode 좌측 `App` 그룹 우클릭 → **New File...** → **Cocoa Touch Class** →
-   Class `MainViewController`, Subclass of `UIViewController` → 만들기.
-2. 만들어진 `MainViewController.swift` 내용을 아래로 통째로 바꾼다:
-   ```swift
-   import UIKit
-   import Capacitor
-
-   class MainViewController: CAPBridgeViewController {
-       override open func capacitorDidLoad() {
-           // 화면 끝 튕김 끄기 — 튕길 때 위 메뉴줄 · 아래 탭까지 끌려가던 문제 (당겨서 새로고침은 웹이 처리)
-           webView?.scrollView.bounces = false
-           webView?.scrollView.alwaysBounceVertical = false
-           webView?.scrollView.alwaysBounceHorizontal = false
-       }
-   }
-   ```
-3. `Main.storyboard` 열기 → **Bridge View Controller Scene** 의 Bridge View Controller 선택 →
-   오른쪽 **Identity Inspector** → Custom Class 의 **Class** 를 `MainViewController` 로 바꾼다.
-4. 아래 A-6 실기기 테스트 4번으로 확인.
-
-> `npx cap sync` 는 이 파일과 storyboard 를 건드리지 않는다. `ios/` 는 저장소에 있으므로 바꾼 두 파일
-> (`MainViewController.swift` · `Main.storyboard`)도 커밋해 저장소에 남긴다 — 그래야 다음 빌드 때 다시 할 필요가 없다.
+**2026-12-02 코드로 반영**: `ios/App/App/SceneDelegate.swift` 맨 아래 `MainViewController`(튕김 끄기)를 만들고,
+앱 화면을 그 클래스로 띄우게 바꿨다. 이 앱은 화면을 스토리보드가 아니라 `SceneDelegate` 에서 코드로 만들기 때문에
+(예전 안내의 '스토리보드에서 Class 바꾸기'로는 적용되지 않음) 여기서 바꾸는 게 맞다. **Mac 에서 따로 할 일 없음** —
+A-6 실기기 테스트 4번으로 확인만 한다.
 
 ### A-6. 실기기 테스트 (업로드 전 반드시)
 Mac 에 아이폰 연결 → Xcode 상단 기기 선택 → ▶ Run (또는 업로드 후 **TestFlight** 로 설치) →
