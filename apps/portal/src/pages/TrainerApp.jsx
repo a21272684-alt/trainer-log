@@ -3,6 +3,7 @@ import ScheduleModal from '../components/ScheduleModal'
 import { BookingSettings, RequestInbox } from '../components/ScheduleRequests'
 import Icon from '../components/Icon'
 import { compressImage as sharedCompressImage } from '@trainer-log/shared/lib/imageCompress'
+import { compressVideo } from '../lib/videoCompress'
 import { cleanupMemberStorage, removeStorageOnError, cleanupOldSessionMedia } from '@trainer-log/shared/lib/storageCleanup'
 import { supabase, GEMINI_MODEL } from '@trainer-log/shared/lib/supabase'
 import { signInWithProvider, isNativeApp, signInWithApple as appleSignIn, getStashedAppleName, clearStashedAppleName, isAppleAuthUser } from '../lib/nativeAuth'
@@ -2969,7 +2970,17 @@ export default function TrainerApp() {
     setIsTrimming(true)
     setMediaProgress(`영상 편집 중... (${Math.round(trimEnd - trimStart)}초 구간)`)
     try {
-      const blob    = await trimVideoSegment(videoTrimFile, trimStart, trimEnd)
+      // 1순위: 폰 안에서 720p mp4 로 압축하며 자르기 (장면 손실 없음). 미지원 기기는 기존 재녹화 방식
+      let blob
+      try {
+        blob = await compressVideo(videoTrimFile, {
+          start: trimStart, end: trimEnd,
+          onProgress: r => setMediaProgress(`영상 압축 중... ${Math.round(r * 100)}%`),
+        })
+      } catch (compressErr) {
+        console.warn('영상 압축 실패, 기존 방식으로 자르기:', compressErr.message)
+        blob = await trimVideoSegment(videoTrimFile, trimStart, trimEnd)
+      }
       const blobUrl = URL.createObjectURL(blob)
       const sizeKB  = Math.round(blob.size / 1024)
       setMediaFiles(prev => [...prev, {
@@ -3045,7 +3056,26 @@ export default function TrainerApp() {
         if (dur > 30) {
           videoQueue.push(file)   // 트리머 처리
         } else {
-          // 30초 이하 영상 — size 검증 후 그대로 첨부
+          // 30초 이하 영상 — 720p mp4 로 압축 (원본보다 커지면 원본 유지). 미지원 기기는 원본 그대로
+          try {
+            const compressed = await compressVideo(file, {
+              onProgress: r => setMediaProgress(`영상 압축 중: ${file.name} ${Math.round(r * 100)}%`),
+            })
+            if (compressed.size < file.size) {
+              results.push({
+                id: Date.now() + Math.random(),
+                name: file.name,
+                type: 'video/mp4',
+                dataUrl: URL.createObjectURL(compressed),
+                sizeKB: Math.round(compressed.size / 1024),
+                isVideo: true,
+                blob: compressed,
+              })
+              continue
+            }
+          } catch (compressErr) {
+            console.warn('영상 압축 실패, 원본 첨부:', compressErr.message)
+          }
           const sizeMB = file.size / (1024 * 1024)
           if (sizeMB > MAX_VIDEO_SIZE_MB) {
             showToast(`영상 파일이 너무 커요 (현재 ${sizeMB.toFixed(1)}MB / 최대 ${MAX_VIDEO_SIZE_MB}MB). 화질을 낮춰 찍거나 30초 이상으로 찍어 트리머에서 잘라주세요`)
