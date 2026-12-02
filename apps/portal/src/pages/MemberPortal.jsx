@@ -23,6 +23,7 @@ import { memberPushSupported, subscribeMemberPush, getMemberPush } from '../lib/
 import { formatVolume, summarizeExercises, weekStreak, cardDateStr } from '../lib/shareCard'
 import MemberAttendanceView from './member/MemberAttendanceView'
 import MemberBooking from './member/MemberBooking'
+import MemberBodyCompCard from './member/MemberBodyCompCard'
 import { useAppShell, useResumeRefresh, mergeLatest, appendUnique } from '../lib/appShell'
 import { usePullToRefresh, PullIndicator } from '../components/PullToRefresh'
 import '../styles/member.css'
@@ -1882,6 +1883,7 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
       {/* ── 체중관리 ── */}
       {tab === 'health' && (
         <div className="m-page">
+          <MemberBodyCompCard memberId={member.id} />
           {!member.target_weight && !member.start_weight && (
             <div style={{
               background:'#F7F8F4',border:'1px solid #E6E8E0',borderRadius:'12px',

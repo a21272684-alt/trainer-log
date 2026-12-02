@@ -5831,7 +5831,7 @@ export default function TrainerApp() {
             {trainer && <AttendancePolicyEditor trainer={trainer} onClose={() => { setShowAttendancePolicy(false); setAttendancePolicy(null); if (currentMemberId) loadAttendance(currentMemberId) }} />}
           </Modal>}
 
-          {rtab === 'health' && <MemberHealthTab member={currentMember} healthData={healthData} />}
+          {rtab === 'health' && <MemberHealthTab member={currentMember} healthData={healthData} trainer={trainer} showToast={showToast} />}
 
           {rtab === 'holds' && (
             <MemberHoldsTab holds={holds} deleteHold={deleteHold}
