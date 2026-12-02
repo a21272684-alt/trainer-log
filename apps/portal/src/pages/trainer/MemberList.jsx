@@ -5,6 +5,7 @@ import Icon from '../../components/Icon'
 import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
 import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
 import ConsultList from './ConsultList'
+import { isNativeApp } from '../../lib/nativeAuth'
 import { supabase } from '@trainer-log/shared/lib/supabase'
 import { lastEnd, dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
 
@@ -83,7 +84,7 @@ export default function MemberList({
           const steps = [
             { done: hasMember, now: !hasMember,             t: '첫 회원 추가하기',      s: '이름·연락처만 있으면 30초' },
             { done: hasLog,    now: hasMember && !hasLog,   t: '첫 수업일지 작성·발송', s: '녹음 올리면 AI가 일지를 완성해요' },
-            { done: hasRead,   now: false,                  t: '회원이 리포트 확인',    s: '회원 앱에서 바로 열람 (앱 설치 불필요)' },
+            { done: hasRead,   now: false,                  t: '회원이 리포트 확인',    s: isNativeApp() ? '회원 앱에서 바로 열람' : '회원 앱에서 바로 열람 (앱 설치 불필요)' },
           ]
           const doneCount = steps.filter(s => s.done).length
           const btnStyle = { marginTop:'8px', padding:'8px 16px', borderRadius:'9px', border:'none',
