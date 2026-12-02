@@ -4765,6 +4765,13 @@ export default function TrainerApp() {
           memberSort={memberSort} setMemberSort={setMemberSort}
           onOpenReadModal={() => setShowReadModal(true)} onAddMember={startAddMember} goAddMember={goAddMember}
           openRecord={openRecord} quickToggleToday={quickToggleToday} openEditMember={openEditMember}
+          onOpenPayment={id => {
+            setCurrentMemberId(id)
+            setPaymentTab('pay')
+            setPaymentForm({productId:'',memo:'',taxIncluded:false,paymentMethod:'card',paymentMethodMemo:''})
+            loadPayments(id)
+            setPaymentModal(true)
+          }}
         />
       )}
 
