@@ -42,6 +42,7 @@ import { maskName, formatVolume, summarizeExercises, firstCommentSentence, cardD
 import { Link } from 'react-router-dom'
 import { EXERCISE_DB } from '../lib/exercises'
 import { exerciseIllustration } from '../lib/exerciseIllustrations'
+import { lessonMemberIds, isGroupLesson, lessonLabel } from '../lib/lessonMembers'
 import '../styles/trainer.css'
 import { computeRiskScore, getRiskLevel, RISK_LEVELS } from '@trainer-log/shared/lib/churnRisk'
 import {
@@ -1636,7 +1637,7 @@ export default function TrainerApp() {
           const key = `tl_notified_${b.id}_${b.date}_${notifMinutes}`
           if (localStorage.getItem(key)) return
           const label = b.type === 'lesson'
-            ? (members.find(m => m.id === b.memberId)?.name || '회원') + ' 수업'
+            ? lessonLabel(b, members) + ' 수업'
             : (b.title || '개인일정')
           const title = '🏋️ 오운 수업 알림'
           const options = {
@@ -2655,52 +2656,93 @@ export default function TrainerApp() {
       await loadAttendance(currentMemberId)
     } catch (e) { showToast('출석 처리 실패: ' + e.message) }
   }
+  // 출결 정책 — 노쇼 차감 판단용. 아직 안 불러왔으면 불러온다 (시간표 수업 칸에서 바로 기록할 때)
+  async function ensureAttendancePolicy() {
+    if (attendancePolicy) return attendancePolicy
+    const { data: pol } = await supabase.from('attendance_policies').select('*').eq('trainer_id', trainer.id).maybeSingle()
+    const p = pol || { cancel_deadline_hours: 24, noshow_deduct: 1, policy_text: null, _none: true }
+    setAttendancePolicy(p)
+    return p
+  }
+  // 한 회원 · 한 날짜의 출결 저장 (출석 탭 · 시간표 수업 칸 공용).
+  // 회원 · 날짜당 기록은 1건(DB unique) — 이미 있으면 상태만 바꾸고, 차감 여부가 달라진 만큼만 세션을 보정한다.
+  async function saveAttendance(mId, dateStr, status) {
+    const policy = await ensureAttendancePolicy()
+    const deduct = status === 'attended' || (status === 'noshow' && policy?.noshow_deduct === 1)
+    // 펼친 달 밖의 날짜도 고를 수 있어서, 화면 목록 대신 DB 에서 그날 기록을 찾는다
+    const { data: existing, error: fErr } = await supabase.from('attendance')
+      .select('id, status, session_deducted')
+      .eq('member_id', mId).eq('attended_date', dateStr).maybeSingle()
+    if (fErr) throw fErr
+    const prevDeducted = !!existing?.session_deducted
+    if (existing && (existing.status || 'attended') === status && prevDeducted === deduct) return { same: true }
+    if (existing) {
+      const { error: uErr } = await supabase.from('attendance').update({ status, session_deducted: deduct }).eq('id', existing.id)
+      if (uErr) throw uErr
+    } else {
+      const { error: iErr } = await supabase.from('attendance').insert({ trainer_id: trainer.id, member_id: mId, attended_date: dateStr, status, session_deducted: deduct })
+      if (iErr) throw iErr
+    }
+    const delta = (deduct ? 1 : 0) - (prevDeducted ? 1 : 0)
+    const mem = members.find(m => m.id === mId)
+    if (delta !== 0 && mem) {
+      const { error: mErr } = await supabase.from('members').update({ done_sessions: Math.max(0, (mem.done_sessions||0) + delta) }).eq('id', mId)
+      if (mErr) throw mErr
+      await loadMembers()
+    }
+    if (dateStr === localDateStr()) loadTodayAttendance()   // 오늘이면 회원 목록의 출석 버튼도 맞춘다
+    return { same: false, existed: !!existing, delta }
+  }
+  const attSessionNote = delta => delta > 0 ? ' · 세션 1회 차감' : delta < 0 ? ' · 세션 1회 복원' : ''
+
   // 출석 탭에서 고른 날짜로 출결 기록 — 출석(세션 1회 차감) · 노쇼(정책에 따라 차감) · 사전취소(차감 없음).
   // 그날 출석 체크를 깜빡한 지난 수업도 수업한 날짜로 남겨야 매출 소진 · 정산의 날짜가 맞는다.
-  // 회원 · 날짜당 기록은 1건(DB unique) — 이미 있으면 상태만 바꾸고, 차감 여부가 달라진 만큼만 세션을 보정한다.
   async function recordAttendanceStatus(dateStr, status) {
     if (!dateStr) { showToast('날짜를 선택해주세요'); return }
     if (dateStr > localDateStr()) { showToast('오늘 이후 날짜는 기록할 수 없어요'); return }
     if (recordingRef.current) return
     recordingRef.current = true
-    const deduct = status === 'attended' || (status === 'noshow' && attendancePolicy?.noshow_deduct === 1)
     const [yy, mo, dd] = dateStr.split('-').map(Number)
     const day = `${mo}월 ${dd}일`
     const [name, nameRo] = ATT_STATUS_NAME[status]
     try {
-      // 펼친 달 밖의 날짜도 고를 수 있어서, 화면 목록(attendanceDates) 대신 DB 에서 그날 기록을 찾는다
-      const { data: existing, error: fErr } = await supabase.from('attendance')
-        .select('id, status, session_deducted')
-        .eq('member_id', currentMemberId).eq('attended_date', dateStr).maybeSingle()
-      if (fErr) throw fErr
-      const prevDeducted = !!existing?.session_deducted
-      if (existing && (existing.status || 'attended') === status && prevDeducted === deduct) {
-        showToast(`${day}은 이미 ${nameRo} 기록돼 있어요`)
-        return
-      }
-      if (existing) {
-        const { error: uErr } = await supabase.from('attendance').update({ status, session_deducted: deduct }).eq('id', existing.id)
-        if (uErr) throw uErr
-      } else {
-        const { error: iErr } = await supabase.from('attendance').insert({ trainer_id: trainer.id, member_id: currentMemberId, attended_date: dateStr, status, session_deducted: deduct })
-        if (iErr) throw iErr
-      }
-      const delta = (deduct ? 1 : 0) - (prevDeducted ? 1 : 0)
-      if (delta !== 0 && currentMember) {
-        const { error: mErr } = await supabase.from('members').update({ done_sessions: Math.max(0, (currentMember.done_sessions||0) + delta) }).eq('id', currentMember.id)
-        if (mErr) throw mErr
-        await loadMembers()
-      }
+      const r = await saveAttendance(currentMemberId, dateStr, status)
+      if (r.same) { showToast(`${day}은 이미 ${nameRo} 기록돼 있어요`); return }
       // 고른 날짜가 펼친 달과 다르면 그 달로 넘겨 방금 기록이 보이게 한다 (달이 바뀌면 출결을 다시 불러온다)
       if (yy !== attendanceMonth.y || mo - 1 !== attendanceMonth.m) setAttendanceMonth({ y: yy, m: mo - 1 })
       else await loadAttendance(currentMemberId)
-      if (dateStr === localDateStr()) loadTodayAttendance()   // 오늘이면 회원 목록의 출석 버튼도 맞춘다
       setRecordDate('')
-      const sessionNote = delta > 0 ? ' · 세션 1회 차감' : delta < 0 ? ' · 세션 1회 복원' : ''
-      showToast(existing ? `${day} ${nameRo} 바꿨어요${sessionNote}` : `${day} ${name} 기록${sessionNote || ' (차감 없음)'}`)
+      const note = attSessionNote(r.delta)
+      showToast(r.existed ? `${day} ${nameRo} 바꿨어요${note}` : `${day} ${name} 기록${note || ' (차감 없음)'}`)
     } catch (e) { showToast('처리 실패: ' + e.message) }
     finally { recordingRef.current = false }
   }
+
+  // 시간표 수업 칸 — 참석자별 출결 불러오기 · 기록 (2:1 수업은 회원마다 따로)
+  const getLessonAttendance = useCallback(async (ids, dateStr) => {
+    const { data } = await supabase.from('attendance').select('member_id, status')
+      .in('member_id', ids).eq('attended_date', dateStr)
+    return Object.fromEntries((data || []).map(r => [r.member_id, r.status || 'attended']))
+  }, [])
+  async function recordLessonAttendance(mId, dateStr, status) {
+    if (recordingRef.current) return null
+    recordingRef.current = true
+    const who = members.find(m => m.id === mId)?.name || '회원'
+    const [name] = ATT_STATUS_NAME[status]
+    try {
+      const r = await saveAttendance(mId, dateStr, status)
+      if (r.same) { showToast(`${who}님은 이미 ${name} 기록돼 있어요`); return status }
+      if (mId === currentMemberId && rtab === 'attendance') loadAttendance(mId)
+      showToast(`${who}님 ${name} 기록${attSessionNote(r.delta) || ' (차감 없음)'}`)
+      return status
+    } catch (e) { showToast('처리 실패: ' + e.message); return null }
+    finally { recordingRef.current = false }
+  }
+  // ScheduleModal 은 memo — 매 렌더 바뀌는 함수 대신 ref 로 최신 함수를 부르는 고정 콜백을 넘긴다
+  const lessonFnsRef = useRef({})
+  lessonFnsRef.current = { recordLessonAttendance, openRecord }
+  const onRecordLessonAttendance = useCallback((...a) => lessonFnsRef.current.recordLessonAttendance(...a), [])
+  const onOpenLessonRecord = useCallback(mId => { setEditingBlock(null); lessonFnsRef.current.openRecord(mId) }, [])
 
   // 오늘 출석한 회원 ID 목록 로드 (회원 리스트 퀵 액션용)
   async function loadTodayAttendance() {
@@ -3774,7 +3816,7 @@ export default function TrainerApp() {
     if (notifEnabled && notifPerm() === 'granted' && trainer?.id && import.meta.env.VITE_VAPID_PUBLIC_KEY) {
       try {
         const memberName = next.type === 'lesson'
-          ? (members.find(m => m.id === next.memberId)?.name || '회원')
+          ? lessonLabel(next, members)
           : (next.title || '개인일정')
         await scheduleNotification(trainer.id, next, memberName, notifMinutes)
       } catch(e) { console.warn('알림 예약 실패:', e) }
@@ -3785,7 +3827,7 @@ export default function TrainerApp() {
   // 반복(여러 회) 추가 — spec(회원·요일·시간·기간)으로 세션 여러 개를 한 번에 생성.
   // 생성 로직은 ScheduleModal.repeatDates 와 동일해야 함(base=실제 이번 주 월요일, 지난 날짜 skip).
   const handleSaveManyBlocks = useCallback(async (spec) => {
-    const { memberId, weekdays, start, end, color, memo, unit, count } = spec
+    const { memberId, memberIds, weekdays, start, end, color, memo, unit, count } = spec
     const mon = new Date(); mon.setHours(0,0,0,0)
     mon.setDate(mon.getDate() - ((mon.getDay()+6)%7))   // 이번 주 월요일
     const today = new Date(); today.setHours(0,0,0,0)
@@ -3808,6 +3850,7 @@ export default function TrainerApp() {
     const newBlocks = dates.map((d,i) => ({
       id: `${base}_${i}_${Math.random().toString(36).slice(2,6)}`,
       date: fmt(d), start, end, type: 'lesson', color, memo: memo || '', memberId, title: null,
+      ...(memberIds ? { memberIds } : {}),
     }))
     // 같은 날짜·시작시간에 이미 세션이 있으면(겹침 가능) 안내
     const keys = new Set(blocks.filter(b=>!b.cancelled).map(b=>`${b.date}_${b.start}`))
@@ -3816,7 +3859,7 @@ export default function TrainerApp() {
     setEditingBlock(null)
     showToast(`✓ ${newBlocks.length}개 세션이 추가됐어요!${dup ? ` · 같은 시간대 ${dup}개 겹칠 수 있어요` : ''}`)
     if (notifEnabled && notifPerm() === 'granted' && trainer?.id && import.meta.env.VITE_VAPID_PUBLIC_KEY) {
-      const memberName = members.find(m => m.id === memberId)?.name || '회원'
+      const memberName = lessonLabel({ memberId, memberIds }, members)
       for (const b of newBlocks) {
         try { await scheduleNotification(trainer.id, b, memberName, notifMinutes) } catch(e) {}
       }
@@ -3929,7 +3972,7 @@ export default function TrainerApp() {
                 {dayBlocks.map(b => {
                   const h = Math.max((tToSlot(b.end)-tToSlot(b.start))*SPX-2,14); const top = tToSlot(b.start)*SPX+1
                   const col = COLORS.find(c=>c.id===b.color)||COLORS[0]
-                  const label = b.type==='lesson'?(members.find(m=>m.id===b.memberId)?.name||'회원'):(b.title||'개인일정')
+                  const label = b.type==='lesson'?((isGroupLesson(b)?'2:1 ':'')+lessonLabel(b, members)):(b.title||'개인일정')
                   const cancelledStyle = b.cancelled ? {opacity:0.4,textDecoration:'line-through'} : {}
                   return (
                     <div key={b.id} className="sg-blk" style={{top:top+'px',height:h+'px',background:b.cancelled?'#444':col.bg,color:b.cancelled?'#aaa':col.tx,...cancelledStyle}} onClick={e => { e.stopPropagation(); openEditBlock(b.id) }}>
@@ -4183,9 +4226,9 @@ export default function TrainerApp() {
                             const mWeekLogs = mLogs.filter(l => new Date(l.created_at) >= weekStart)
                             const mMonthLogs = mLogs.filter(l => new Date(l.created_at) >= monthStart)
                             const price = m.session_price || 0
-                            const weekBlocks = blocks.filter(b => b.type==='lesson' && b.memberId===m.id && !b.cancelled && new Date(b.date+'T00:00:00')>=weekStart && new Date(b.date+'T00:00:00')<=now)
+                            const weekBlocks = blocks.filter(b => b.type==='lesson' && lessonMemberIds(b).includes(m.id) && !b.cancelled && new Date(b.date+'T00:00:00')>=weekStart && new Date(b.date+'T00:00:00')<=now)
                             const attendRate = weekBlocks.length>0 ? Math.round((mWeekLogs.length/weekBlocks.length)*100) : null
-                            const cancelledBlocks = blocks.filter(b => b.memberId===m.id && b.cancelled)
+                            const cancelledBlocks = blocks.filter(b => lessonMemberIds(b).includes(m.id) && b.cancelled)
                             const remain = m.total_sessions - m.done_sessions
                             const pct = m.total_sessions>0 ? Math.round((m.done_sessions/m.total_sessions)*100) : 0
                             const cached = revenueByMember[m.id]
@@ -7572,6 +7615,9 @@ export default function TrainerApp() {
         onSaveMany={handleSaveManyBlocks}
         onDelete={handleDeleteBlock}
         onCancelLesson={handleCancelLesson}
+        getLessonAttendance={getLessonAttendance}
+        onRecordAttendance={onRecordLessonAttendance}
+        onOpenRecord={onOpenLessonRecord}
       />
     </div>
   )
