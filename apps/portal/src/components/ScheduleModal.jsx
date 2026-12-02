@@ -1,5 +1,6 @@
 import { memo, useState, useEffect } from 'react'
 import Modal from '@trainer-log/shared/components/common/Modal'
+import { lessonMemberIds } from '../lib/lessonMembers'
 
 const REP_DAYS = ['월','화','수','목','금','토','일']  // 0=월 … 6=일
 
@@ -51,6 +52,9 @@ function ScheduleModal({
   onSaveMany,
   onDelete,
   onCancelLesson,
+  getLessonAttendance,   // (memberIds, date) => { [memberId]: status } — 지난 · 오늘 수업 칸에서 참석자별 출결 표시
+  onRecordAttendance,    // (memberId, date, status) => 새 status | null
+  onOpenRecord,          // (memberId) => 그 회원 일지 쓰기로 이동
 }) {
   const isEdit = !!initialBlock?.id
 
@@ -60,6 +64,9 @@ function ScheduleModal({
   const [blockMemo,     setBlockMemo]     = useState('')
   const [blockTitle,    setBlockTitle]    = useState('')
   const [blockMemberId, setBlockMemberId] = useState('')
+  const [blockMember2,  setBlockMember2]  = useState('')   // 2:1 수업의 두 번째 회원 ('' = 1:1)
+  const [attMap,        setAttMap]        = useState({})   // 참석자별 출결 { [memberId]: status }
+  const [attBusy,       setAttBusy]       = useState('')
   const [selType,       setSelType]       = useState('lesson')
   const [selColor,      setSelColor]      = useState('green')
   const [showCancelForm, setShowCancelForm] = useState(false)
@@ -83,6 +90,7 @@ function ScheduleModal({
     setBlockMemo    (initialBlock.memo     || '')
     setBlockTitle   (initialBlock.title    || '')
     setBlockMemberId(initialBlock.memberId || (members[0]?.id ?? ''))
+    setBlockMember2 (lessonMemberIds(initialBlock)[1] || '')
     setSelType      (initialBlock.type     || 'lesson')
     setSelColor     (initialBlock.color    || 'green')
     setShowCancelForm(false)
@@ -94,6 +102,31 @@ function ScheduleModal({
     setRepUnit('count')
     setRepN(12)
   }, [initialBlock, members])
+
+  // 2:1 수업이면 [첫 회원, 두 번째 회원], 1:1 이면 undefined (블록에 memberIds 를 남기지 않는다)
+  const pairIds = () => (blockMember2 && blockMember2 !== blockMemberId) ? [blockMemberId, blockMember2] : undefined
+
+  // 지난 · 오늘 수업 칸을 열면 참석자별 출결을 불러온다
+  const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })()
+  const attPeople = isEdit && initialBlock?.type === 'lesson' && !initialBlock?.cancelled && initialBlock?.date <= todayStr
+    ? lessonMemberIds(initialBlock) : []
+  const attKey = attPeople.join(',') + '|' + (initialBlock?.date || '')
+  useEffect(() => {
+    setAttMap({})
+    if (!attPeople.length || !getLessonAttendance) return
+    let alive = true
+    getLessonAttendance(attPeople, initialBlock.date).then(m => { if (alive) setAttMap(m || {}) })
+    return () => { alive = false }
+  }, [attKey])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function recordAtt(memberId, status) {
+    if (attBusy || !onRecordAttendance) return
+    setAttBusy(memberId)
+    try {
+      const next = await onRecordAttendance(memberId, initialBlock.date, status)
+      if (next) setAttMap(prev => ({ ...prev, [memberId]: next }))
+    } finally { setAttBusy('') }
+  }
 
   async function handleSave() {
     if (saving) return  // U-011: 중복 클릭 방지
@@ -110,6 +143,7 @@ function ScheduleModal({
         color:    selColor,
         memo:     blockMemo.trim(),
         memberId: selType === 'lesson'   ? blockMemberId       : null,
+        memberIds: selType === 'lesson' ? pairIds() : undefined,
         title:    selType === 'personal' ? blockTitle.trim()   : null,
       })
     } finally {
@@ -131,6 +165,7 @@ function ScheduleModal({
     try {
       await onSaveMany({
         memberId: blockMemberId,
+        memberIds: pairIds(),
         weekdays: [...repDays].sort((a, b) => a - b),
         start:    blockStart,
         end:      blockEnd,
@@ -173,6 +208,19 @@ function ScheduleModal({
           <select value={blockMemberId} onChange={e=>setBlockMemberId(e.target.value)}>
             {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
+        </div>
+      )}
+      {((addMode==='single' && selType==='lesson') || addMode==='repeat') && (
+        <div className="form-group"><label>함께 하는 회원 <span style={{color:'var(--text-dim)',fontWeight:400}}>(2:1 수업일 때만)</span></label>
+          <select value={blockMember2} onChange={e=>setBlockMember2(e.target.value)}>
+            <option value="">없음 — 1:1 수업</option>
+            {members.filter(m => m.id !== blockMemberId).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          {blockMember2 && blockMember2 !== blockMemberId && (
+            <div style={{fontSize:'12px',color:'#3F6212',background:'#F7FEE7',borderRadius:'10px',padding:'8px 10px',marginTop:'6px',lineHeight:1.5}}>
+              출석하면 회원마다 자기 수강권에서 1회씩 빠져요
+            </div>
+          )}
         </div>
       )}
       {addMode==='single' && selType==='personal' && (
@@ -275,6 +323,34 @@ function ScheduleModal({
             <label style={{color:'var(--danger)'}}>취소 상세 내용 (선택)</label>
             <textarea value={cancelDetail} onChange={e=>setCancelDetail(e.target.value)}
                       placeholder="취소 사유를 자세히 적어주세요" rows={2} style={{minHeight:'60px'}} />
+          </div>
+        </div>
+      )}
+      {attPeople.length > 0 && !showCancelForm && (
+        <div className="form-group">
+          <label>출석 <span style={{color:'var(--text-dim)',fontWeight:400}}>(회원마다 따로 기록)</span></label>
+          <div style={{display:'flex',flexDirection:'column',gap:'8px'}}>
+            {attPeople.map(id => {
+              const m = members.find(x => x.id === id)
+              const st = attMap[id]
+              const stLabel = st === 'attended' ? '출석' : st === 'noshow' ? '노쇼' : st === 'cancelled' ? '사전취소' : '기록 전'
+              const btn = on => ({flex:1,height:'40px',borderRadius:'10px',fontFamily:'inherit',fontSize:'13px',fontWeight:700,cursor:'pointer',
+                border: on ? 'none' : '1px solid var(--border)', background: on ? '#111827' : '#fff', color: on ? '#fff' : '#374151',
+                opacity: attBusy && attBusy !== id ? 0.5 : 1})
+              return (
+                <div key={id} style={{border:'1px solid var(--border)',borderRadius:'12px',padding:'10px',display:'flex',flexDirection:'column',gap:'8px'}}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                    <span style={{fontSize:'14px',fontWeight:700}}>{m?.name || '회원'}</span>
+                    <span style={{fontSize:'12px',fontWeight:700,color: st === 'attended' ? '#3F6212' : 'var(--text-muted)'}}>{stLabel}</span>
+                  </div>
+                  <div style={{display:'flex',gap:'6px'}}>
+                    <button type="button" style={btn(st === 'attended')} disabled={!!attBusy} onClick={() => recordAtt(id, 'attended')}>출석</button>
+                    <button type="button" style={btn(st === 'noshow')} disabled={!!attBusy} onClick={() => recordAtt(id, 'noshow')}>노쇼</button>
+                    {onOpenRecord && <button type="button" style={btn(false)} onClick={() => onOpenRecord(id)}>일지 쓰기</button>}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </div>
       )}
