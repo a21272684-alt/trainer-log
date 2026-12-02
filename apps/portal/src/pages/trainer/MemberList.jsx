@@ -6,6 +6,7 @@ import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
 import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
 import ConsultList from './ConsultList'
 import { isNativeApp } from '../../lib/nativeAuth'
+import { daysToBirthday, birthdayLabel, BIRTHDAY_SOON_DAYS } from '../../lib/birthday'
 import { supabase } from '@trainer-log/shared/lib/supabase'
 import { lastEnd, dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
 
@@ -173,6 +174,28 @@ export default function MemberList({
           })
           return (
             <>
+              {(() => {
+                // 생일 — 오늘부터 7일 안 (생년월일 넣은 회원만, 자동 메시지 없음)
+                const soon = members.map(m => ({ m, d: daysToBirthday(m.birthdate) }))
+                  .filter(x => x.d != null && x.d <= BIRTHDAY_SOON_DAYS).sort((a, b) => a.d - b.d)
+                if (!soon.length) return null
+                const when = x => x.d === 0 ? '오늘' : (() => { const t = new Date(); t.setDate(t.getDate() + x.d); return `${t.getMonth() + 1}월 ${t.getDate()}일` })()
+                return (
+                  <div style={{background:'#fff',borderRadius:'20px',padding:'14px 16px',marginBottom:'10px',display:'flex',alignItems:'center',gap:'12px',
+                    boxShadow:'0 1px 2px rgba(17,24,39,0.04), 0 6px 20px rgba(17,24,39,0.04)'}}>
+                    <span style={{width:'40px',height:'40px',borderRadius:'12px',background:'#ECFCCB',color:'#3F6212',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                      <Icon name="calendar" size={20} />
+                    </span>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:'14px',fontWeight:800}}>이번 주 생일 {soon.length}명</div>
+                      <div style={{fontSize:'12px',color:'#4B5563',marginTop:'2px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
+                        {soon.map(x => `${x.m.name} ${when(x)}`).join(' · ')}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
               {/* 이름 검색 */}
               <div style={{position:'relative',marginBottom:'10px'}}>
                 <span style={{position:'absolute',left:'14px',top:'50%',transform:'translateY(-50%)',color:'var(--text-muted)',display:'flex',pointerEvents:'none'}}><Icon name="search" size={18} /></span>
@@ -354,6 +377,11 @@ export default function MemberList({
                         <div style={{fontSize:'16px',fontWeight:800,letterSpacing:'-0.3px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{m.name}</div>
                         <div style={{display:'flex',gap:'6px',marginTop:'4px',flexWrap:'wrap'}}>
                           <span style={{padding:'2px 8px',borderRadius:'999px',background:ST[1],color:ST[2],fontSize:'12px',fontWeight:700}}>{ST[0]}</span>
+                          {birthdayLabel(daysToBirthday(m.birthdate)) && (() => {
+                            const today = daysToBirthday(m.birthdate) === 0
+                            return <span style={{padding:'2px 8px',borderRadius:'999px',fontSize:'12px',fontWeight:700,
+                              background: today ? '#111827' : '#F2F3EF', color: today ? '#fff' : '#374151'}}>{birthdayLabel(daysToBirthday(m.birthdate))}</span>
+                          })()}
                           {showRisk && riskLv && (
                             <span style={{padding:'2px 8px',borderRadius:'999px',background:'#FFF1F2',color:'#BE123C',fontSize:'12px',fontWeight:700}}>{riskLv.label}</span>
                           )}

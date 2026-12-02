@@ -27,6 +27,8 @@ import ProfileEditor from './trainer/ProfileEditor'
 import MemberTransformationUpload from './trainer/MemberTransformationUpload'
 import MemberAttendanceTab from './trainer/MemberAttendanceTab'
 import BulkAddMembers from './trainer/BulkAddMembers'
+import MemberNotesTab from './trainer/MemberNotesTab'
+import { daysToBirthday, birthdayLabel, birthLabel } from '../lib/birthday'
 import MemberHealthTab from './trainer/MemberHealthTab'
 import MemberHoldsTab from './trainer/MemberHoldsTab'
 import MemberPersonalTab from './trainer/MemberPersonalTab'
@@ -1294,7 +1296,7 @@ export default function TrainerApp() {
   const [lessonDate,    setLessonDate]    = useState('')
   const [lessonAtt,     setLessonAtt]     = useState(null) // { memberId, day, rec } — 그 회원 · 날짜의 출결 기록. 세션이 이미 빠졌는지 안내 · 잠금용
   const [lessonAttTick, setLessonAttTick] = useState(0)    // 올리면 그날 출결을 다시 확인
-  const VALID_RTABS = ['write','attendance','health','holds','personal','diet','insight']
+  const VALID_RTABS = ['write','attendance','health','holds','notes','personal','diet','insight']
   const [rtab, setRtab] = useState('write')
   // rtab setter — 유효하지 않은 값은 'write'로 강제
   const safeSetRtab = (t) => setRtab(VALID_RTABS.includes(t) ? t : 'write')
@@ -3615,7 +3617,7 @@ export default function TrainerApp() {
     } catch(e) { setHealthData([]) }
   }
   useEffect(() => { if (rtab === 'health' && currentMemberId) loadHealthView() }, [rtab, currentMemberId])
-  useEffect(() => { if (rtab === 'holds' && currentMemberId) loadHolds(currentMemberId) }, [rtab, currentMemberId])
+  useEffect(() => { if ((rtab === 'holds' || rtab === 'attendance') && currentMemberId) loadHolds(currentMemberId) }, [rtab, currentMemberId])
   useEffect(() => { if (rtab === 'personal' && currentMemberId) { loadWorkoutSessions(currentMemberId); loadWorkoutRoutines(currentMemberId) } }, [rtab, currentMemberId])
 
   // === PERSONAL WORKOUT LOG ===
@@ -5771,7 +5773,8 @@ export default function TrainerApp() {
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:'18px',fontWeight:800,letterSpacing:'-0.4px'}}>{currentMember.name}</div>
               <div style={{fontSize:'13px',color:'var(--text-muted)',marginTop:'1px'}}>
-                {[currentMember.lesson_purpose, currentMember.phone ? `뒷자리 ${currentMember.phone}` : null].filter(Boolean).join(' · ')}
+                {[currentMember.lesson_purpose, currentMember.phone ? `뒷자리 ${currentMember.phone}` : null,
+                  currentMember.birthdate ? birthLabel(currentMember.birthdate) + (birthdayLabel(daysToBirthday(currentMember.birthdate)) ? ` (${birthdayLabel(daysToBirthday(currentMember.birthdate))})` : '') : null].filter(Boolean).join(' · ')}
               </div>
             </div>
             {/* members.suspended 컬럼 부재 — 정지 등록 진입점만 유지 */}
@@ -5822,7 +5825,7 @@ export default function TrainerApp() {
               { key:'write',      label:'일지' },
               { key:'attendance', label:'출석' },
               { key:'health',     label:'건강' },
-              { key:'holds',      label:'정지' },
+              { key:'notes',      label:'메모' },
               { key:'personal',   label:'운동' },
               ...(canUse('diet_view') ? [{ key:'diet', label:'식단' }] : []),
               { key:'insight',    label:'AI'   },
@@ -5830,10 +5833,7 @@ export default function TrainerApp() {
               <button
                 key={key}
                 className={`rtab-btn${(rtab||'write') === key ? ' active' : ''}`}
-                onClick={() => {
-                  safeSetRtab(key)
-                  if (key === 'holds') loadHolds(currentMemberId)
-                }}
+                onClick={() => safeSetRtab(key)}
               >
                 {label}
               </button>
@@ -5847,6 +5847,15 @@ export default function TrainerApp() {
               recordAttendanceStatus={recordAttendanceStatus} toggleAttendance={toggleAttendance} onOpenPolicy={() => setShowAttendancePolicy(true)}
             />
           )}
+          {/* 정지 이력 — 출석 탭 아래 (탭 7개 유지, 정지 등록은 위쪽 '정지' 버튼) */}
+          {(rtab === 'attendance' || rtab === 'holds') && (
+            <div style={{marginTop: rtab === 'attendance' ? '22px' : 0}}>
+              {rtab === 'attendance' && <div style={{fontSize:'15px',fontWeight:800,margin:'0 2px 10px'}}>정지 이력</div>}
+              <MemberHoldsTab holds={holds} deleteHold={deleteHold}
+                onAddHold={() => { setHoldForm({startDate:'',endDate:'',productId:'',reason:'',photoFile:null,photoPreview:''}); setHoldModal(true) }} />
+            </div>
+          )}
+          {rtab === 'notes' && <MemberNotesTab member={currentMember} trainer={trainer} showToast={showToast} />}
 
           {showAttendancePolicy && <Modal open={showAttendancePolicy} onClose={() => setShowAttendancePolicy(false)} title="출결 정책 설정" maxWidth="480px">
             {trainer && <AttendancePolicyEditor trainer={trainer} onClose={() => { setShowAttendancePolicy(false); setAttendancePolicy(null); if (currentMemberId) loadAttendance(currentMemberId) }} />}
@@ -5854,10 +5863,6 @@ export default function TrainerApp() {
 
           {rtab === 'health' && <MemberHealthTab member={currentMember} healthData={healthData} trainer={trainer} showToast={showToast} />}
 
-          {rtab === 'holds' && (
-            <MemberHoldsTab holds={holds} deleteHold={deleteHold}
-              onAddHold={() => { setHoldForm({startDate:'',endDate:'',productId:'',reason:'',photoFile:null,photoPreview:''}); setHoldModal(true) }} />
-          )}
 
           {rtab === 'personal' && (
             <MemberPersonalTab
@@ -5873,7 +5878,7 @@ export default function TrainerApp() {
           )}
 
           {/* write 탭 — rtab가 null/undefined/알 수 없는 값이면 여기가 fallback */}
-          {(rtab === 'write' || !['write','attendance','health','holds','personal','diet','insight'].includes(rtab ?? '')) && (
+          {(rtab === 'write' || !['write','attendance','health','holds','notes','personal','diet','insight'].includes(rtab ?? '')) && (
             <div>
               {/* 단계 표시 — 1 브리핑 → 2 AI 생성 → 3 전송 */}
               {(() => {
