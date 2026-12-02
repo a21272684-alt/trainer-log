@@ -1,5 +1,5 @@
 // 회원 알림 설정 아래 창 — 위쪽 '알림' 버튼에서 연다
-// prefs: { notify_log, notify_booking, notify_reminder } | null(아직 안 켬)
+// prefs: { notify_log, notify_booking, notify_reminder, notify_attendance } | null(아직 안 켬)
 import { useState } from 'react'
 import { memberPushSupported, setMemberPushPref } from '../lib/push'
 
@@ -37,6 +37,7 @@ export default function MemberNotifySheet({ memberId, prefs, showBooking, onEnab
     { key: 'notify_log', title: '새 수업일지', desc: '트레이너가 수업일지를 보내면 알려드려요' },
     ...(showBooking ? [{ key: 'notify_booking', title: '수업 신청 결과', desc: '신청한 수업이 확정되거나 거절되면 알려드려요' }] : []),
     { key: 'notify_reminder', title: '수업 전날 알림', desc: '내일 수업이 있으면 전날 저녁 8시에 알려드려요' },
+    { key: 'notify_attendance', title: '출석 기록', desc: '출석 · 노쇼로 수업이 차감되면 알려드려요' },
   ]
   const note = { fontSize: '12px', lineHeight: 1.55, color: SUB, background: '#F7F8F4', borderRadius: '10px', padding: '10px 12px' }
 

@@ -107,7 +107,8 @@ export default function MemberPortal() {
   // 알림을 누르고 들어오면 ?tab= 의 탭으로 연다 (회원 푸시 104)
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'booking' ? 'booking' : 'logs')
   const [showTransformShare, setShowTransformShare] = useState(false) // dev 전용 변화 공유
-  const [showAttendance, setShowAttendance] = useState(false) // 출결 내역·정책
+  // 출결 내역·정책 — 출석 기록 알림(111)을 누르고 들어오면(?att=1) 바로 연다
+  const [showAttendance, setShowAttendance] = useState(() => new URLSearchParams(window.location.search).get('att') === '1')
   const [memberLogs, setMemberLogs] = useState([])
   const [logsOffset,  setLogsOffset]  = useState(0)
   const [logsHasMore, setLogsHasMore] = useState(false)
