@@ -6125,8 +6125,9 @@ export default function TrainerApp() {
                     { value:'complex',     label:'복잡계',            paid:true  },
                   ].map(chip => {
                     const isActive = (perspectiveChip || 'rehab') === chip.value
-                    // iOS 앱에선 유료 표시(자물쇠)만 제거, 칩 6개는 그대로 노출 (3.1.1)
-                    const showLock = chip.paid && !isPaid && !HIDE_PURCHASE
+                    // PG 결제 도입 전까지 6개 모두 무료 — 자물쇠 표시 안 함 (2026-12-02 대표 결정).
+                    // 결제 도입 때 막을지 다시 정한다: 그때 `chip.paid && !isPaid && !HIDE_PURCHASE` 로 되돌리고 실제 차단도 넣는다.
+                    const showLock = false
                     return (
                       <button
                         key={chip.value}
