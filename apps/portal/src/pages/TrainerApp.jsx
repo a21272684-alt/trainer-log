@@ -26,6 +26,7 @@ import LoginNoticeModal from '@trainer-log/shared/components/common/LoginNoticeM
 import ProfileEditor from './trainer/ProfileEditor'
 import MemberTransformationUpload from './trainer/MemberTransformationUpload'
 import MemberAttendanceTab from './trainer/MemberAttendanceTab'
+import BulkAddMembers from './trainer/BulkAddMembers'
 import MemberHealthTab from './trainer/MemberHealthTab'
 import MemberHoldsTab from './trainer/MemberHoldsTab'
 import MemberPersonalTab from './trainer/MemberPersonalTab'
@@ -2812,12 +2813,15 @@ export default function TrainerApp() {
     setActivePage('page-add-member')
   }
   // 회원 목록의 '회원 추가' 버튼 — 플랜 회원 수 제한을 먼저 확인
-  function startAddMember() {
-    // 게이트는 free/pro/premium 3단계 — 옛 'paid' 키는 없어서 유료가 항상 무제한으로 떨어지던 것 수정
-    // 서버 판정(ai_plan_status.member_limit, null = 제한 없음) 우선. 무료 플랜(신규 가입자)만 5명, 기존 트레이너는 제한 없음
-    const limit = aiQuota && 'member_limit' in aiQuota
+  // 게이트는 free/pro/premium 3단계 — 옛 'paid' 키는 없어서 유료가 항상 무제한으로 떨어지던 것 수정
+  // 서버 판정(ai_plan_status.member_limit, null = 제한 없음) 우선. 무료 플랜(신규 가입자)만 5명, 기존 트레이너는 제한 없음
+  function memberLimitNow() {
+    return aiQuota && 'member_limit' in aiQuota
       ? (aiQuota.member_limit ?? Infinity)
       : (featureGates[tier]?.member_limit ?? 9999)
+  }
+  function startAddMember() {
+    const limit = memberLimitNow()
     if (members.length >= limit) { showToast(HIDE_PURCHASE ? `회원은 최대 ${limit}명까지 등록할 수 있어요.` : `현재 플랜에서는 최대 ${limit}명까지 등록 가능해요. 플랜 업그레이드 후 이용하세요.`); return }
     goAddMember()
   }
@@ -5659,9 +5663,24 @@ export default function TrainerApp() {
       )}
 
       {/* ADD MEMBER */}
+      {activePage === 'page-bulk-add' && (
+        <BulkAddMembers trainer={trainer} members={members} memberLimit={memberLimitNow()} showToast={showToast}
+          onBack={() => setActivePage('page-add-member')}
+          onDone={async n => {
+            await loadMembers(); setActivePage('page-members'); setTab('members')
+            showToast(`✓ 회원 ${n}명이 등록됐어요`)
+            trackEvent('member_added', { is_first: members.length === 0, member_count: members.length + n, bulk: true })
+          }} />
+      )}
+
       {activePage === 'page-add-member' && (
         <div className="page-t">
           <div className="record-header"><button className="back-btn" onClick={()=>{setActivePage('page-members');setTab('members')}}>←</button><div style={{fontSize:'15px',fontWeight:700}}>회원 추가</div></div>
+          <button type="button" onClick={()=>setActivePage('page-bulk-add')}
+            style={{width:'100%',minHeight:'48px',marginBottom:'16px',borderRadius:'14px',border:'1px solid #E1E4D9',background:'#fff',color:'#111827',fontSize:'14px',fontWeight:700,cursor:'pointer',fontFamily:'inherit',display:'flex',alignItems:'center',justifyContent:'space-between',padding:'0 16px'}}>
+            <span>여러 명 한꺼번에 등록 <span style={{fontWeight:500,color:'#4B5563'}}>· 엑셀 붙여넣기</span></span>
+            <Icon name="chevronRight" size={18} />
+          </button>
           <div className="section-label" style={{marginTop:0}}>기본 정보</div>
           <div className="form-group"><label>이름 *</label><input type="text" value={addForm.name} onChange={e=>setAddForm({...addForm,name:e.target.value})} placeholder="홍길동" /></div>
           <div className="form-group"><label>휴대폰 번호</label><input type="text" value={addForm.kakao_phone} onChange={e=>setAddForm({...addForm,kakao_phone:e.target.value})} placeholder="010-1234-5678" /></div>
