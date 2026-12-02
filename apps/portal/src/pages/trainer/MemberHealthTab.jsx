@@ -1,9 +1,11 @@
 // 트레이너 앱 — 회원 상세 '건강' 탭 (TrainerApp 에서 떼어냄). 조회 전용.
 import Icon from '../../components/Icon'
+import BodyCompSection from './BodyCompSection'
 
-export default function MemberHealthTab({ member, healthData }) {
+export default function MemberHealthTab({ member, healthData, trainer, showToast }) {
   return (
       <div>
+        {trainer && <BodyCompSection member={member} trainer={trainer} showToast={showToast} />}
         {!healthData ? <div className="empty">불러오는 중...</div> : (
           <>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px',marginBottom:'14px'}}>
