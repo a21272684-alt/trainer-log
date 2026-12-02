@@ -1,9 +1,10 @@
 // 트레이너 앱 — 회원 목록 화면 (TrainerApp 에서 떼어냄).
 // 검색어 · 필터 · 정렬은 다른 화면에 다녀와도 남도록 TrainerApp 이 들고 있고, 여기선 받아서 그리기만 한다.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
 import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
+import { supabase } from '@trainer-log/shared/lib/supabase'
 
 export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
@@ -11,6 +12,16 @@ export default function MemberList({
   onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment,
 }) {
   const [showRiskInfo, setShowRiskInfo] = useState(false)
+  // '정지' 필터 — 오늘이 정지(홀딩) 기간 안에 있는 회원
+  const [holdIds, setHoldIds] = useState(null)
+  useEffect(() => {
+    if (memberFilter !== '정지') return
+    const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    supabase.from('member_holds').select('member_id')
+      .eq('trainer_id', trainer.id).lte('start_date', today).gte('end_date', today)
+      .then(({ data }) => setHoldIds(new Set((data || []).map(h => h.member_id))))
+  }, [memberFilter, trainer.id])
   return (
       <div className="page-t">
         {/* 제목 줄 — 회원 수 | 일지 확인 현황 · 회원 추가 */}
@@ -120,6 +131,7 @@ export default function MemberList({
             if (memberFilter === '전체') return true
             if (memberFilter === '활성') return s === 'active' || s === 'expiring'
             if (memberFilter === '만료') return s === 'expired'
+            if (memberFilter === '정지') return !!holdIds?.has(m.id)
             if (memberFilter === '이탈위험') {
               const rs = riskMap[m.id]
               return rs && (rs.riskLevel === 'risk' || rs.riskLevel === 'critical')
@@ -157,8 +169,8 @@ export default function MemberList({
                 )}
               </div>
 
-              {/* 상태 필터 — 한 줄 칩 (선택 = 잉크) */}
-              <div style={{display:'flex',gap:'6px',marginBottom:'10px',overflowX:'auto',scrollbarWidth:'none'}}>
+              {/* 상태 필터 — 칩 (선택 = 잉크), 폰 폭에서 넘치면 다음 줄로 */}
+              <div style={{display:'flex',gap:'6px',marginBottom:'10px',flexWrap:'wrap'}}>
                 {['전체','활성','만료','정지'].map(f => (
                   <button key={f} onClick={()=>setMemberFilter(f)}
                     style={{flexShrink:0,height:'36px',padding:'0 14px',borderRadius:'999px',fontSize:'13px',cursor:'pointer',fontFamily:'inherit',transition:'all 0.15s',
