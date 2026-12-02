@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import Icon from '../../components/Icon'
 import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
+import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
 
 export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
   memberSearch, setMemberSearch, memberFilter, setMemberFilter, memberSort, setMemberSort,
-  onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember,
+  onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment,
 }) {
   const [showRiskInfo, setShowRiskInfo] = useState(false)
   return (
@@ -168,6 +169,24 @@ export default function MemberList({
                     {f}
                   </button>
                 ))}
+                {(() => {
+                  // 재등록 — 곧 끝나거나(3회 이하) 끝난 회원 모아보기
+                  const on = memberFilter === '재등록'
+                  const cnt = reRegisterTargets(members).length
+                  return (
+                    <button onClick={() => setMemberFilter('재등록')}
+                      style={{flexShrink:0,height:'36px',padding:'0 14px',borderRadius:'999px',fontSize:'13px',cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',
+                        display:'flex',alignItems:'center',gap:'6px',
+                        border: on ? 'none' : '1px solid #E6E8E0',
+                        background: on ? '#111827' : '#fff',
+                        color: on ? '#fff' : '#374151',
+                        fontWeight: on ? 700 : 600}}>
+                      재등록
+                      {cnt > 0 && <span style={{minWidth:'20px',height:'20px',padding:'0 6px',boxSizing:'border-box',borderRadius:'999px',background:'#c8f135',color:'#111827',
+                        fontSize:'12px',fontWeight:800,display:'inline-flex',alignItems:'center',justifyContent:'center'}}>{cnt}</span>}
+                    </button>
+                  )
+                })()}
                 {canUse('risk_analysis') && Object.keys(riskMap).length > 0 && (() => {
                   const riskCount = members.filter(m => {
                     const rs = riskMap[m.id]
@@ -224,6 +243,10 @@ export default function MemberList({
                 </div>
               )}
 
+              {memberFilter === '재등록' ? (
+                <ReRegisterList trainer={trainer} members={members} onOpenPayment={onOpenPayment}
+                  targets={reRegisterTargets(members).filter(m => !searchQ || m.name.toLowerCase().includes(searchQ))} />
+              ) : <>
               {/* 정렬 — 드롭다운 하나 */}
               <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'12px'}}>
                 <span style={{fontSize:'12px',color:'var(--text-muted)'}}>
@@ -304,6 +327,7 @@ export default function MemberList({
                   </div>
                 )
               })}
+              </>}
             </>
           )
         })()}
