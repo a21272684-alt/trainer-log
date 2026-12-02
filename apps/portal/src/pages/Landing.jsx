@@ -12,6 +12,11 @@ const HIDE_PURCHASE = isNativeApp()
 const IN_APP = detectPlatform() !== 'web'
 const PURCHASE_FAQ_RE = /가격|요금|충전|구독|결제|유료|\bPro\b|프리미엄|Premium/i
 const WEB_ONLY_FAQ_RE = /홈 화면|PWA|브라우저/i
+// iOS 앱 소개 화면에선 앱에 없는 기능을 소개하지 않는다 (4.2 · 2.3.1)
+//  - 커뮤니티: 웹 전용 · 아직 비공개 / PDF 저장: iOS 앱에선 숨김(#132)
+const appMemberFeatures = list => list
+  .filter(f => !/커뮤니티/.test(`${f.title || ''} ${f.desc || ''}`))
+  .map(f => /PDF/i.test(f.desc || '') ? { ...f, desc: '트레이너가 보낸 수업일지를 앱에서 바로 확인해요' } : f)
 
 // ── 데이터 ────────────────────────────────────────────────────
 
@@ -1219,7 +1224,7 @@ export default function Landing() {
               </p>
             </FadeUp>
             <div className="ld-mx-list" style={{display:'flex',flexDirection:'column',gap:'14px'}}>
-              {memberFeatures.map((f,i) => (
+              {(HIDE_PURCHASE ? appMemberFeatures(memberFeatures) : memberFeatures).map((f,i) => (
                 <FadeUp key={i} delay={i * 90}>
                   <div style={{display:'flex',gap:'12px',alignItems:'flex-start'}}>
                     <span style={{fontSize:'20px',flexShrink:0}}>{f.icon}</span>
