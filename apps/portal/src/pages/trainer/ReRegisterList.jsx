@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { supabase } from '@trainer-log/shared/lib/supabase'
 import { dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
+import { callablePhone } from '../../lib/phone'
 
 const SOON_MAX = 3   // 남은 수업 이 횟수 이하면 '곧 끝나요'
 
@@ -98,7 +99,8 @@ export default function ReRegisterList({ trainer, members, targets, onOpenPaymen
       pEnd && (pd < 0 ? `${shortDate(pEnd)} 만료${remain > 0 ? ` · ${remain}회 남음` : ''}` : `${shortDate(pEnd)}까지`),
       !isEnded && (perWeek > 0 ? `주 ${perWeek}회 출석` : '최근 4주 출석 없음'),
     ].filter(Boolean).join(' · ')
-    const phone = (m.phone || '').replace(/[^0-9+]/g, '')
+    // 전화 · 문자는 '휴대폰 번호'(kakao_phone) — phone 칸은 회원 앱 로그인용 뒷자리 4자리라 걸면 안 된다
+    const phone = callablePhone(m)
     const iconBtn = { height: '44px', borderRadius: '12px', border: '1px solid #E6E8E0', background: '#fff', color: '#374151',
       display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }
     return (

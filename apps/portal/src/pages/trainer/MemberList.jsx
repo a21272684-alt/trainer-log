@@ -9,6 +9,7 @@ import { isNativeApp } from '../../lib/nativeAuth'
 import { daysToBirthday, birthdayLabel, BIRTHDAY_SOON_DAYS } from '../../lib/birthday'
 import { supabase } from '@trainer-log/shared/lib/supabase'
 import { lastEnd, dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
+import { callablePhone } from '../../lib/phone'
 
 export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
@@ -366,6 +367,8 @@ export default function MemberList({
                 const pText = pd == null ? '' : pd < 0 ? `${pYear}${shortDate(pEnd)} 만료${remain > 0 ? ` · 남은 ${remain}회는 그대로` : ''}`
                   : `${pYear}${shortDate(pEnd)}까지 · ${pd === 0 ? '오늘 만료' : `D-${pd}`}`
                 const pColor = pd == null ? '' : pd < 0 ? '#991B1B' : pd <= SOON_DAYS ? '#92400E' : '#4B5563'
+                const tel = callablePhone(m)
+                const callBtn = {width:'36px',height:'36px',borderRadius:'18px',background:'#F2F3EF',color:'#374151',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}
                 return (
                   <div key={m.id} onClick={() => openRecord(m.id)}
                     style={{background:'#fff',borderRadius:'20px',padding:'16px',marginBottom:'10px',cursor:'pointer',
@@ -376,7 +379,14 @@ export default function MemberList({
                         {m.name[0]}
                       </div>
                       <div style={{flex:1,minWidth:0}}>
-                        <div style={{fontSize:'16px',fontWeight:800,letterSpacing:'-0.3px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{m.name}</div>
+                        <div style={{display:'flex',alignItems:'center',gap:'4px',minWidth:0}}>
+                          <span style={{fontSize:'16px',fontWeight:800,letterSpacing:'-0.3px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',minWidth:0}}>{m.name}</span>
+                          {/* 전화 · 문자 — 폰 기본 앱을 연다. 휴대폰 번호가 없으면 숨김 */}
+                          {tel && <>
+                            <a href={`tel:${tel}`} onClick={e => e.stopPropagation()} aria-label={`${m.name} 회원에게 전화`} style={{...callBtn,marginLeft:'4px'}}><Icon name="phone" size={16} /></a>
+                            <a href={`sms:${tel}`} onClick={e => e.stopPropagation()} aria-label={`${m.name} 회원에게 문자`} style={callBtn}><Icon name="message" size={16} /></a>
+                          </>}
+                        </div>
                         <div style={{display:'flex',gap:'6px',marginTop:'4px',flexWrap:'wrap'}}>
                           <span style={{padding:'2px 8px',borderRadius:'999px',background:ST[1],color:ST[2],fontSize:'12px',fontWeight:700}}>{ST[0]}</span>
                           {birthdayLabel(daysToBirthday(m.birthdate)) && (() => {
