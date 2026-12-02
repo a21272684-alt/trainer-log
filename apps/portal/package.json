@@ -20,6 +20,7 @@
     "@supabase/supabase-js": "^2.49.0",
     "@trainer-log/shared": "*",
     "chart.js": "^4.4.0",
+    "mediabunny": "1.65.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.5"
