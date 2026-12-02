@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { supabase } from '@trainer-log/shared/lib/supabase'
+import { dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
 
 const SOON_MAX = 3   // 남은 수업 이 횟수 이하면 '곧 끝나요'
 
@@ -14,11 +15,16 @@ const dateLabel = d => `${d.getMonth() + 1}월 ${d.getDate()}일`
 // 출석 날짜('YYYY-MM-DD')는 그날 자정, 일지는 작성 시각
 const toDate = v => (typeof v === 'string' && v.length === 10 ? new Date(v + 'T00:00:00') : new Date(v))
 
-export function reRegisterTargets(members) {
-  return members.filter(m => (m.total_sessions || 0) > 0 && m.total_sessions - (m.done_sessions || 0) <= SOON_MAX)
+// 대상: 남은 수업 3회 이하, 또는 수강권 기간이 7일 이하로 남았거나 지난 회원
+export function reRegisterTargets(members, periodEnds = {}) {
+  return members.filter(m => {
+    const byCount = (m.total_sessions || 0) > 0 && m.total_sessions - (m.done_sessions || 0) <= SOON_MAX
+    const byPeriod = periodEnds[m.id] && dDay(periodEnds[m.id]) <= SOON_DAYS
+    return byCount || byPeriod
+  })
 }
 
-export default function ReRegisterList({ trainer, members, targets, onOpenPayment }) {
+export default function ReRegisterList({ trainer, members, targets, onOpenPayment, periodEnds = {} }) {
   const [data, setData] = useState(null)   // { pays, attend, logs }
 
   const targetKey = targets.map(m => m.id).join(',')
@@ -72,17 +78,24 @@ export default function ReRegisterList({ trainer, members, targets, onOpenPaymen
     return { last, perWeek, nth }
   }
 
-  const rows = targets.map(m => ({ m, remain: m.total_sessions - (m.done_sessions || 0), ...info(m) }))
-  const soon = rows.filter(r => r.remain > 0).sort((a, b) => a.remain - b.remain)
-  const ended = rows.filter(r => r.remain <= 0).sort((a, b) => (b.last || 0) - (a.last || 0))
+  const rows = targets.map(m => {
+    const pEnd = periodEnds[m.id] || null
+    return { m, remain: m.total_sessions - (m.done_sessions || 0), pEnd, pd: pEnd ? dDay(pEnd) : null, ...info(m) }
+  })
+  const isEnded = r => r.remain <= 0 || (r.pd != null && r.pd < 0)
+  const soon = rows.filter(r => !isEnded(r)).sort((a, b) => a.remain - b.remain)
+  const ended = rows.filter(isEnded).sort((a, b) => (b.last || 0) - (a.last || 0))
 
   const card = (r, isEnded) => {
-    const { m, remain, last, perWeek, nth } = r
+    const { m, remain, last, perWeek, nth, pEnd, pd } = r
     const days = last ? Math.max(0, Math.floor((now - last) / DAY)) : null
-    const badge = !isEnded ? `${remain}회 남음` : days == null ? '끝남' : days === 0 ? '오늘 끝남' : `끝난 지 ${days}일`
+    const badge = isEnded
+      ? (remain > 0 && pd != null && pd < 0 ? '기간 만료' : days == null ? '끝남' : days === 0 ? '오늘 끝남' : `끝난 지 ${days}일`)
+      : (remain <= SOON_MAX ? `${remain}회 남음` : pd === 0 ? '오늘 만료' : `D-${pd}`)
     const meta = [
       last ? `마지막 수업 ${dateLabel(last)}` : '수업 기록 없음',
       nth >= 2 ? `${nth}번째 등록` : '첫 등록',
+      pEnd && (pd < 0 ? `${shortDate(pEnd)} 만료${remain > 0 ? ` · ${remain}회 남음` : ''}` : `${shortDate(pEnd)}까지`),
       !isEnded && (perWeek > 0 ? `주 ${perWeek}회 출석` : '최근 4주 출석 없음'),
     ].filter(Boolean).join(' · ')
     const phone = (m.phone || '').replace(/[^0-9+]/g, '')
@@ -150,11 +163,11 @@ export default function ReRegisterList({ trainer, members, targets, onOpenPaymen
         <div className="empty"><p>곧 끝나거나 끝난 회원이 없어요</p></div>
       )}
       {soon.length > 0 && <>
-        {section('곧 끝나요', `남은 수업 ${SOON_MAX}회 이하 · ${soon.length}명`)}
+        {section('곧 끝나요', `남은 수업 ${SOON_MAX}회 · 기간 ${SOON_DAYS}일 이하 · ${soon.length}명`)}
         {soon.map(r => card(r, false))}
       </>}
       {ended.length > 0 && <>
-        {section('끝났어요', `남은 수업 0회 · 아직 재등록 전 · ${ended.length}명`)}
+        {section('끝났어요', `수업 · 기간 끝남 · 아직 재등록 전 · ${ended.length}명`)}
         {ended.map(r => card(r, true))}
       </>}
       {targets.length > 0 && (

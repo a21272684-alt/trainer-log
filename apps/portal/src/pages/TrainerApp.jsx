@@ -4,6 +4,7 @@ import { BookingSettings, RequestInbox } from '../components/ScheduleRequests'
 import Icon from '../components/Icon'
 import { compressImage as sharedCompressImage } from '@trainer-log/shared/lib/imageCompress'
 import { compressVideo } from '../lib/videoCompress'
+import { periodLabel, calcEnd, lastEnd, defaultStart, addDays, shortDate } from '../lib/passPeriod'
 import { cleanupMemberStorage, removeStorageOnError, cleanupOldSessionMedia } from '@trainer-log/shared/lib/storageCleanup'
 import { supabase, GEMINI_MODEL } from '@trainer-log/shared/lib/supabase'
 import { signInWithProvider, isNativeApp, signInWithApple as appleSignIn, getStashedAppleName, clearStashedAppleName, isAppleAuthUser } from '../lib/nativeAuth'
@@ -1389,6 +1390,8 @@ export default function TrainerApp() {
   const [holdModal, setHoldModal] = useState(false)
   const [holdForm, setHoldForm] = useState({startDate:'',endDate:'',productId:'',reason:'',photoFile:null,photoPreview:''})
   const [holds, setHolds] = useState([])
+  // 정지 모달 — 만료일이 얼마나 늘어나는지 보여 주려고 그 회원 결제(기간)를 불러온다
+  useEffect(() => { if (holdModal && currentMemberId) loadPayments(currentMemberId) }, [holdModal])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Exercise modal
   const [exModal, setExModal] = useState(false)
@@ -2394,7 +2397,10 @@ export default function TrainerApp() {
   async function saveProduct() {
     const f = productForm
     if (!f.name || !f.count) { showToast('상품명과 횟수를 입력해주세요'); return }
-    const payload = { trainer_id: trainer.id, name: f.name, session_count: parseInt(f.count)||0, price_excl_tax: parseInt(f.priceEx)||0, price_incl_tax: parseInt(f.priceIn)||0, memo: f.memo||null }
+    if (f.period === 'custom' && !(parseInt(f.periodDays) > 0)) { showToast('이용 기간 일수를 입력해주세요'); return }
+    const payload = { trainer_id: trainer.id, name: f.name, session_count: parseInt(f.count)||0, price_excl_tax: parseInt(f.priceEx)||0, price_incl_tax: parseInt(f.priceIn)||0, memo: f.memo||null,
+      period_months: /^\d+$/.test(f.period || '') ? parseInt(f.period) : null,
+      period_days: f.period === 'custom' ? Math.min(3650, parseInt(f.periodDays)) : null }
     try {
       if (editingProductId) {
         await supabase.from('products').update(payload).eq('id', editingProductId)
@@ -2418,9 +2424,12 @@ export default function TrainerApp() {
     const prod = products.find(p => p.id === f.productId)
     if (!prod) { showToast('상품을 선택해주세요'); return }
     const amount = f.taxIncluded ? (prod.price_incl_tax||prod.price_excl_tax) : prod.price_excl_tax
+    // 기간 있는 상품 — 남은 기간이 있으면 그 다음 날부터 (시작일은 바꿀 수 있음)
+    const startDate = periodLabel(prod) ? (f.startDate || defaultStart(payments)) : null
     setPaymentBusy(true)
     try {
       const { error: insErr } = await supabase.from('payments').insert({
+        start_date: startDate, end_date: startDate ? calcEnd(startDate, prod) : null,
         trainer_id: trainer.id, member_id: currentMemberId,
         product_id: prod.id, product_name: prod.name,
         session_count: prod.session_count, amount,
@@ -2458,14 +2467,9 @@ export default function TrainerApp() {
     if (!guard) return
     setPaymentBusy(true)
     try {
-      const { error: delErr } = await supabase.from('payments').delete().eq('id', payment.id)
+      // 105: 취소 + 횟수 되돌리기 + 뒤에 이어진 수강권 기간 앞당기기를 서버에서 한 번에
+      const { error: delErr } = await supabase.rpc('trainer_cancel_payment', { p_payment_id: payment.id })
       if (delErr) throw delErr
-      // 회원 total_sessions 복원
-      const m = members.find(x => x.id === currentMemberId)
-      const { error: updErr } = await supabase.from('members')
-        .update({ total_sessions: Math.max(0,(m?.total_sessions||0) - payment.session_count) })
-        .eq('id', currentMemberId)
-      if (updErr) throw updErr
       await loadMembers(); await loadPayments(currentMemberId)
       setRevenueRefreshKey(k => k + 1)
       loadMonthPayments(payMonthStr)
@@ -2512,19 +2516,20 @@ export default function TrainerApp() {
           }
         }
       }
-      const { error: insertErr } = await supabase.from('member_holds').insert({
-        member_id: currentMemberId, trainer_id: trainer.id,
-        product_id: f.productId || null, product_name: prod?.name || null,
-        start_date: f.startDate, end_date: f.endDate,
-        reason: f.reason || null, photo_url: photoUrl
+      // 105: 정지 일수만큼 수강권 기간을 뒤로 미루는 것까지 서버에서 한 번에
+      const { error: insertErr } = await supabase.rpc('trainer_add_hold', {
+        p_member_id: currentMemberId, p_start: f.startDate, p_end: f.endDate,
+        p_product_id: f.productId || null, p_product_name: prod?.name || null,
+        p_reason: f.reason || null, p_photo_url: photoUrl,
       })
+      if (insertErr && /OVERLAP/.test(insertErr.message || '')) insertErr.message = '이미 등록된 정지 기간과 겹쳐요'
       if (insertErr) {
         // C-002: insert 실패 시 storage 롤백 — orphan 차단
         if (uploadedHoldPath) await removeStorageOnError(supabase, 'hold-photos', uploadedHoldPath)
         throw insertErr
       }
       // members.suspended 컬럼 부재 — DB update 차단, member_holds 만으로 정지 상태 추적
-      await loadMembers(); await loadHolds(currentMemberId)
+      await loadMembers(); await loadHolds(currentMemberId); loadPayments(currentMemberId)
       setHoldModal(false)
       showToast('✓ 정지(홀딩)가 등록됐어요')
     } catch(e) { showToast('오류: ' + e.message) }
@@ -2532,7 +2537,8 @@ export default function TrainerApp() {
   async function deleteHold(holdId, memberId) {
     const mId = memberId || currentMemberId
     try {
-      const { error: delErr } = await supabase.from('member_holds').delete().eq('id', holdId)
+      // 105: 정지로 미뤘던 수강권 기간을 되돌리고 기록 삭제
+      const { error: delErr } = await supabase.rpc('trainer_cancel_hold', { p_hold_id: holdId })
       if (delErr) throw delErr
       // members.suspended 컬럼 부재 — 정지 해제 update 차단, member_holds 삭제만으로 처리
       await loadMembers()
@@ -6264,7 +6270,7 @@ export default function TrainerApp() {
               <label>상품 선택</label>
               <select value={paymentForm.productId} onChange={e=>setPaymentForm({...paymentForm,productId:e.target.value})}>
                 <option value="">상품을 선택하세요</option>
-                {products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.session_count}회)</option>)}
+                {products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.session_count}회{periodLabel(p) ? ` · ${periodLabel(p)}` : ''})</option>)}
               </select>
             </div>
             {paymentForm.productId && (() => {
@@ -6291,6 +6297,30 @@ export default function TrainerApp() {
                     결제 금액: <span style={{color:'var(--accent-text)',fontWeight:700}}>{(paymentForm.taxIncluded?(prod.price_incl_tax||prod.price_excl_tax):prod.price_excl_tax).toLocaleString()}원</span>
                     {' '}· 세션 {prod.session_count}회 추가
                   </div>
+                  {periodLabel(prod) && (() => {
+                    const prevEnd = lastEnd(payments)
+                    const start = paymentForm.startDate || defaultStart(payments)
+                    const end = calcEnd(start, prod)
+                    return (
+                      <div style={{marginTop:'12px',background:'#F4F9E6',borderRadius:'12px',padding:'12px'}}>
+                        <div style={{display:'flex',justifyContent:'space-between',fontSize:'13px',fontWeight:700,color:'#3f6212',marginBottom:'8px'}}>
+                          <span>이용 기간</span><span>{periodLabel(prod)}</span>
+                        </div>
+                        <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',gap:'8px',alignItems:'end'}}>
+                          <label style={{display:'flex',flexDirection:'column',gap:'4px',fontSize:'12px',fontWeight:600,color:'#4B5563',margin:0}}>시작일
+                            <input type="date" value={start} onChange={e=>e.target.value && setPaymentForm({...paymentForm,startDate:e.target.value})} style={{minWidth:0}} />
+                          </label>
+                          <span style={{paddingBottom:'12px',color:'#4B5563'}}>~</span>
+                          <div style={{display:'flex',flexDirection:'column',gap:'4px',fontSize:'12px',fontWeight:600,color:'#4B5563'}}>만료일
+                            <div style={{minHeight:'40px',display:'flex',alignItems:'center',fontSize:'14px',fontWeight:800,color:'#111827'}}>{end}</div>
+                          </div>
+                        </div>
+                        {prevEnd && start === addDays(prevEnd, 1) && (
+                          <div style={{fontSize:'12px',color:'#3f6212',marginTop:'8px',lineHeight:1.5}}>지금 쓰는 수강권이 {shortDate(prevEnd)}에 끝나서, 그다음 날부터 시작해요. 시작일은 바꿀 수 있어요.</div>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
               ) : null
             })()}
@@ -6415,13 +6445,13 @@ export default function TrainerApp() {
               : products.map(p => (
                 <div key={p.id} style={{display:'flex',alignItems:'center',gap:'10px',padding:'10px 12px',background:'var(--surface2)',borderRadius:'8px',marginBottom:'8px'}}>
                   <div style={{flex:1}}>
-                    <div style={{fontSize:'13px',fontWeight:600}}>{p.name} <span style={{fontWeight:400,color:'var(--text-muted)'}}>({p.session_count}회)</span></div>
+                    <div style={{fontSize:'13px',fontWeight:600}}>{p.name} <span style={{fontWeight:400,color:'var(--text-muted)'}}>({p.session_count}회{periodLabel(p) ? ` · ${periodLabel(p)}` : ''})</span></div>
                     <div style={{fontSize:'11px',color:'var(--text-muted)',marginTop:'2px'}}>
                       미포함 {(p.price_excl_tax||0).toLocaleString()}원 / 포함 {(p.price_incl_tax||0).toLocaleString()}원
                     </div>
                   </div>
                   <div style={{display:'flex',gap:'6px'}}>
-                    <button className="btn btn-ghost btn-sm" style={{fontSize:'11px',padding:'4px 8px'}} onClick={()=>{setEditingProductId(p.id);setProductForm({name:p.name,count:String(p.session_count),priceEx:String(p.price_excl_tax||0),priceIn:String(p.price_incl_tax||0)});setProductFormModal(true)}}>수정</button>
+                    <button className="btn btn-ghost btn-sm" style={{fontSize:'11px',padding:'4px 8px'}} onClick={()=>{setEditingProductId(p.id);setProductForm({name:p.name,count:String(p.session_count),priceEx:String(p.price_excl_tax||0),priceIn:String(p.price_incl_tax||0),period:p.period_months?String(p.period_months):p.period_days?'custom':'',periodDays:p.period_days?String(p.period_days):''});setProductFormModal(true)}}>수정</button>
                     <button className="btn btn-ghost btn-sm" style={{fontSize:'11px',padding:'4px 8px',color:'var(--danger)',borderColor:'rgba(255,92,92,0.3)'}} onClick={()=>deleteProduct(p.id)}>삭제</button>
                   </div>
                 </div>
@@ -6454,7 +6484,7 @@ export default function TrainerApp() {
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontSize:'14px',fontWeight:700,color:'var(--text)',marginBottom:'3px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
                     {p.name}
-                    <span style={{fontWeight:400,fontSize:'12px',color:'var(--text-muted)',marginLeft:'6px'}}>({p.session_count}회)</span>
+                    <span style={{fontWeight:400,fontSize:'12px',color:'var(--text-muted)',marginLeft:'6px'}}>({p.session_count}회{periodLabel(p) ? ` · ${periodLabel(p)}` : ''})</span>
                   </div>
                   <div style={{fontSize:'11px',color:'var(--text-muted)'}}>
                     부가세 미포함 <strong style={{color:'var(--text)'}}>{(p.price_excl_tax||0).toLocaleString()}원</strong>
@@ -6472,7 +6502,7 @@ export default function TrainerApp() {
                     style={{fontSize:'11px',padding:'4px 10px'}}
                     onClick={()=>{
                       setEditingProductId(p.id)
-                      setProductForm({name:p.name,count:String(p.session_count),priceEx:String(p.price_excl_tax||0),priceIn:String(p.price_incl_tax||0),memo:p.memo||''})
+                      setProductForm({name:p.name,count:String(p.session_count),priceEx:String(p.price_excl_tax||0),priceIn:String(p.price_incl_tax||0),memo:p.memo||'',period:p.period_months?String(p.period_months):p.period_days?'custom':'',periodDays:p.period_days?String(p.period_days):''})
                       setProductFormModal(true)
                     }}>수정</button>
                   <button
@@ -6490,6 +6520,18 @@ export default function TrainerApp() {
       {productFormModal && <Modal open={productFormModal} onClose={()=>setProductFormModal(false)} title={editingProductId?'상품 수정':'상품 추가'} maxWidth="360px" zIndex={400}>
         <div className="form-group"><label>상품명</label><input type="text" value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="예: 30회 패키지" /></div>
         <div className="form-group"><label>횟수</label><input type="number" value={productForm.count} onChange={e=>setProductForm({...productForm,count:e.target.value})} placeholder="30" min="1" /></div>
+        <div className="form-group">
+          <label>이용 기간</label>
+          <select value={productForm.period||''} onChange={e=>setProductForm({...productForm,period:e.target.value})}>
+            <option value="">없음 (횟수만)</option>
+            {Array.from({length:12},(_,i)=>i+1).map(n=><option key={n} value={String(n)}>{n}개월</option>)}
+            <option value="custom">직접 입력 (일)</option>
+          </select>
+          {productForm.period === 'custom' && (
+            <input type="number" value={productForm.periodDays||''} onChange={e=>setProductForm({...productForm,periodDays:e.target.value})} placeholder="예: 45 (일)" min="1" max="3650" style={{marginTop:'8px'}} />
+          )}
+          <div style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'6px'}}>기간이 없는 상품은 지금처럼 횟수만 차감해요.</div>
+        </div>
         <div className="divider"></div>
         <div style={{display:'flex',alignItems:'center',gap:'8px',marginBottom:'6px'}}>
           <div className="section-label" style={{margin:0}}>단가 설정</div>
@@ -6671,6 +6713,12 @@ export default function TrainerApp() {
         {holdForm.startDate && holdForm.endDate && holdForm.startDate <= holdForm.endDate && (
           <div style={{fontSize:'12px',color:'var(--accent-text)',marginBottom:'8px',marginTop:'-4px'}}>
             총 {Math.round((new Date(holdForm.endDate)-new Date(holdForm.startDate))/86400000)+1}일 정지
+            {(() => {
+              const end = lastEnd(payments)
+              if (!end || end < holdForm.startDate) return null
+              const days = Math.round((new Date(holdForm.endDate)-new Date(holdForm.startDate))/86400000)+1
+              return <span style={{color:'#111827',fontWeight:700}}> · 만료일 {shortDate(end)} → {shortDate(addDays(end, days))}</span>
+            })()}
           </div>
         )}
         <div className="form-group">

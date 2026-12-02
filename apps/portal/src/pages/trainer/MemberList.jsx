@@ -5,6 +5,7 @@ import Icon from '../../components/Icon'
 import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
 import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
 import { supabase } from '@trainer-log/shared/lib/supabase'
+import { lastEnd, dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
 
 export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
@@ -12,6 +13,19 @@ export default function MemberList({
   onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment,
 }) {
   const [showRiskInfo, setShowRiskInfo] = useState(false)
+  // 수강권 기간(105) — 회원별 마지막 만료일. 결제 · 정지로 회원 정보가 다시 불리면 같이 새로 읽는다
+  const [periodEnds, setPeriodEnds] = useState({})
+  useEffect(() => {
+    supabase.from('payments').select('member_id,start_date,end_date,status,gym_product_id')
+      .eq('trainer_id', trainer.id).is('gym_product_id', null).not('end_date', 'is', null).limit(5000)
+      .then(({ data }) => {
+        const by = {}
+        for (const p of data || []) (by[p.member_id] ||= []).push(p)
+        const map = {}
+        for (const [id, pays] of Object.entries(by)) { const e = lastEnd(pays); if (e) map[id] = e }
+        setPeriodEnds(map)
+      })
+  }, [trainer.id, members])
   // '정지' 필터 — 오늘이 정지(홀딩) 기간 안에 있는 회원
   const [holdIds, setHoldIds] = useState(null)
   useEffect(() => {
@@ -129,8 +143,9 @@ export default function MemberList({
             // 상태 필터
             const s = getStatus(m)
             if (memberFilter === '전체') return true
-            if (memberFilter === '활성') return s === 'active' || s === 'expiring'
-            if (memberFilter === '만료') return s === 'expired'
+            const periodOver = periodEnds[m.id] && dDay(periodEnds[m.id]) < 0
+            if (memberFilter === '활성') return (s === 'active' || s === 'expiring') && !periodOver
+            if (memberFilter === '만료') return s === 'expired' || periodOver
             if (memberFilter === '정지') return !!holdIds?.has(m.id)
             if (memberFilter === '이탈위험') {
               const rs = riskMap[m.id]
@@ -184,7 +199,7 @@ export default function MemberList({
                 {(() => {
                   // 재등록 — 곧 끝나거나(3회 이하) 끝난 회원 모아보기
                   const on = memberFilter === '재등록'
-                  const cnt = reRegisterTargets(members).length
+                  const cnt = reRegisterTargets(members, periodEnds).length
                   return (
                     <button onClick={() => setMemberFilter('재등록')}
                       style={{flexShrink:0,height:'36px',padding:'0 14px',borderRadius:'999px',fontSize:'13px',cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',
@@ -256,8 +271,8 @@ export default function MemberList({
               )}
 
               {memberFilter === '재등록' ? (
-                <ReRegisterList trainer={trainer} members={members} onOpenPayment={onOpenPayment}
-                  targets={reRegisterTargets(members).filter(m => !searchQ || m.name.toLowerCase().includes(searchQ))} />
+                <ReRegisterList trainer={trainer} members={members} onOpenPayment={onOpenPayment} periodEnds={periodEnds}
+                  targets={reRegisterTargets(members, periodEnds).filter(m => !searchQ || m.name.toLowerCase().includes(searchQ))} />
               ) : <>
               {/* 정렬 — 드롭다운 하나 */}
               <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'12px'}}>
@@ -289,7 +304,16 @@ export default function MemberList({
                 const showRisk   = riskResult && riskResult.riskLevel !== 'safe'
                 const riskLv     = riskResult ? getRiskLevel(riskResult.riskScore) : null
                 const isAttendedToday = todayAttendSet.has(m.id)
-                const ST = { active:['활성','#ECFCCB','#3F6212'], expiring:['만료예정','#FEF3C7','#92400E'], expired:['만료','#FEE2E2','#991B1B'] }[status]
+                const ST0 = { active:['활성','#ECFCCB','#3F6212'], expiring:['만료예정','#FEF3C7','#92400E'], expired:['만료','#FEE2E2','#991B1B'] }[status]
+                // 수강권 기간: 지나면 '기간 만료', 7일 이하면 '기간 곧 끝남' (남은 횟수는 그대로 — 트레이너 판단)
+                const pEnd = periodEnds[m.id]
+                const pd = pEnd ? dDay(pEnd) : null
+                const ST = pd != null && pd < 0 && status !== 'expired' ? ['기간 만료','#FEE2E2','#991B1B']
+                  : pd != null && pd <= SOON_DAYS && status === 'active' ? ['기간 곧 끝남','#FEF3C7','#92400E'] : ST0
+                const pYear = pEnd && pEnd.slice(0, 4) !== String(new Date().getFullYear()) ? `${pEnd.slice(0, 4)}년 ` : ''
+                const pText = pd == null ? '' : pd < 0 ? `${pYear}${shortDate(pEnd)} 만료${remain > 0 ? ` · 남은 ${remain}회는 그대로` : ''}`
+                  : `${pYear}${shortDate(pEnd)}까지 · ${pd === 0 ? '오늘 만료' : `D-${pd}`}`
+                const pColor = pd == null ? '' : pd < 0 ? '#991B1B' : pd <= SOON_DAYS ? '#92400E' : '#4B5563'
                 return (
                   <div key={m.id} onClick={() => openRecord(m.id)}
                     style={{background:'#fff',borderRadius:'20px',padding:'16px',marginBottom:'10px',cursor:'pointer',
@@ -313,6 +337,11 @@ export default function MemberList({
                         <div style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'4px'}}>/ {m.total_sessions}회</div>
                       </div>
                     </div>
+                    {pText && (
+                      <div style={{display:'flex',alignItems:'center',gap:'6px',fontSize:'13px',fontWeight:600,color:pColor,marginTop:'-4px'}}>
+                        <Icon name="calendar" size={15} />{pText}
+                      </div>
+                    )}
                     <div style={{height:'6px',borderRadius:'3px',background:'#EEF0EA',overflow:'hidden'}}>
                       <div style={{height:'100%',width:pct+'%',borderRadius:'3px',background: low ? '#DC2626' : '#84CC16'}} />
                     </div>
