@@ -1187,10 +1187,6 @@ function SettlementBreakdown({ trainerId, showToast, members = [] }) {
 
 const COLORS=[{id:'green',bg:'#c8f135',tx:'#1a3300'},{id:'blue',bg:'#60a5fa',tx:'#1e3a5f'},{id:'purple',bg:'#a78bfa',tx:'#2e1065'},{id:'coral',bg:'#fb923c',tx:'#431407'},{id:'pink',bg:'#f472b6',tx:'#500724'},{id:'teal',bg:'#2dd4bf',tx:'#134e4a'},{id:'yellow',bg:'#facc15',tx:'#422006'},{id:'gray',bg:'#94a3b8',tx:'#1e293b'}]
 const DAYS=['월','화','수','목','금','토','일']
-// 시간표 슬롯: 5분 단위, 슬롯당 4px. 표시 시간대는 그리드에서 동적 계산.
-const SMIN=5,SPX=4
-// 기본 표시 시간대 — 오전 8시 ~ 오후 6시. 범위 밖 블록이 있으면 그만큼 확장(에브리타임식).
-const SCH_DEFAULT_SH=8, SCH_DEFAULT_EH=18
 
 // 알림(Web Notification) 지원 여부 — iOS Safari 일반 탭은 window.Notification 이 아예 없음
 // (iOS 는 홈 화면에 추가한 PWA/standalone 에서만 웹 푸시 지원). 가드 없이 Notification.permission
@@ -1460,6 +1456,9 @@ export default function TrainerApp() {
   const [editingBlock, setEditingBlock] = useState(null)
   // 수업 신청(096): 시간표 탭 안 화면 전환 + 승인 대기 건수(탭 배지)
   const [schedView, setSchedView] = useState('grid')   // grid | booking | inbox
+  const [schedDay, setSchedDay] = useState(null)        // 시간표에서 고른 날 ('YYYY-MM-DD', null = 오늘/그 주 월요일)
+  const [schedAtt, setSchedAtt] = useState({})          // 그 주 출결 { 'memberId_date': status }
+  const [schedAttTick, setSchedAttTick] = useState(0)   // 출결을 기록하면 +1 → 다시 불러오기
   const [pendingReqCount, setPendingReqCount] = useState(0)
   const refreshPendingReqs = useCallback(async () => {
     if (!trainer?.id) return
@@ -2691,6 +2690,7 @@ export default function TrainerApp() {
       await loadMembers()
     }
     if (dateStr === localDateStr()) loadTodayAttendance()   // 오늘이면 회원 목록의 출석 버튼도 맞춘다
+    setSchedAttTick(t => t + 1)                             // 시간표 칸의 출결 표시도 맞춘다
     return { same: false, existed: !!existing, delta }
   }
   const attSessionNote = delta => delta > 0 ? ' · 세션 1회 차감' : delta < 0 ? ' · 세션 1회 복원' : ''
@@ -3783,6 +3783,19 @@ export default function TrainerApp() {
   // 되돌려 날짜가 하루 밀린 문자열로 저장/조회됐음 → 웹↔모바일 요일 밀림 버그.
   // getFullYear/Month/Date 로 로컬 캘린더 날짜를 직접 뽑아 어느 기기에서든 동일 표기.
   const dStr = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+  // 시간표 — 보고 있는 주의 출결 (수업 카드의 '출석 · 기록 전' 표시용)
+  useEffect(() => {
+    if (activePage !== 'page-schedule' || schedView !== 'grid' || !trainer?.id) return
+    const wd = getWeekDates()
+    let alive = true
+    supabase.from('attendance').select('member_id, attended_date, status')
+      .eq('trainer_id', trainer.id).gte('attended_date', dStr(wd[0])).lte('attended_date', dStr(wd[6]))
+      .then(({ data, error }) => {
+        if (!alive || error) return
+        setSchedAtt(Object.fromEntries((data || []).map(r => [`${r.member_id}_${r.attended_date}`, r.status || 'attended'])))
+      })
+    return () => { alive = false }
+  }, [activePage, schedView, weekOff, trainer?.id, schedAttTick])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // 모달 열기 — initialBlock 으로 add/edit 분기. 모달 자체는 ScheduleModal 이 관리.
   function openAddBlock(ds, start, end) {
@@ -3894,97 +3907,95 @@ export default function TrainerApp() {
     showToast('취소 처리됐어요')
   }, [])
 
-  // === RENDER SCHEDULE GRID ===
-  function renderScheduleGrid() {
-    const _now = new Date()
-    const todayStr = dStr(_now)
-    const nowMin = _now.getHours()*60 + _now.getMinutes()   // 현재 시각선용 (오늘 열)
+  // === RENDER SCHEDULE — 요일 띠 + 하루 목록 (2026-12 개편) ===
+  // 예전 주간 격자는 안에서 따로 스크롤되는 상자라 손가락이 격자 위에 있으면 화면이 잘 안 움직였다.
+  // 하루 목록은 화면과 같이 스크롤된다.
+  function renderScheduleDay() {
+    const now = new Date()
+    const todayStr = dStr(now)
+    const nowT = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')
+    const days = getWeekDates().map((d, idx) => ({ d, idx, ds: dStr(d) }))
+    const sel = days.some(x => x.ds === schedDay) ? schedDay : (days.find(x => x.ds === todayStr)?.ds || days[0].ds)
+    const selD = days.find(x => x.ds === sel).d
+    const list = [...(blocksByDate[sel] || [])].sort((a, b) => (a.start || '').localeCompare(b.start || ''))
+    const lessonCount = ds => (blocksByDate[ds] || []).filter(b => b.type === 'lesson' && !b.cancelled).length
 
-    // 평일(월~금, 원래 요일 index 0~4) 은 항상 표시.
-    // 주말(토=5, 일=6) 은 해당 날짜에 일정이 있을 때만 컬럼 노출 (에브리타임 방식).
-    // 필터해도 요일 라벨이 어긋나지 않도록 원래 요일 인덱스(idx)/라벨을 보존.
-    const cols = getWeekDates()
-      .map((d, idx) => ({ d, idx, label: DAYS[idx], ds: dStr(d) }))
-      .filter(({ idx, ds }) => idx < 5 || (blocksByDate[ds] || []).length > 0)
-
-    // 표시 시간대: 기본 8~18시. 이 주에 범위를 벗어난 블록이 있으면 그만큼만 확장.
-    // → 평소엔 한 화면에 들어오고, 이른/늦은 일정이 있을 때만 세로로 늘어남(에브리타임식).
-    let dispSH = SCH_DEFAULT_SH, dispEH = SCH_DEFAULT_EH
-    for (const { ds } of cols) {
-      for (const b of (blocksByDate[ds] || [])) {
-        const startH = parseInt((b.start || '').split(':')[0], 10)
-        const [endH, endM] = (b.end || '').split(':').map(Number)
-        if (Number.isFinite(startH) && startH < dispSH) dispSH = startH
-        const endCeil = endM > 0 ? endH + 1 : endH   // 끝이 정각이 아니면 다음 시각까지 노출
-        if (Number.isFinite(endCeil) && endCeil > dispEH) dispEH = endCeil
-      }
+    // 지난 · 오늘 수업의 출결 표시 (회원마다 따로 기록 — 2:1 은 둘 다 기록돼야 '출석')
+    const ATT_LABEL = { attended: '출석', noshow: '노쇼', cancelled: '사전취소' }
+    const statusOf = b => {
+      if (b.cancelled) return ['취소됨', '#6B7280']
+      if (b.type !== 'lesson' || b.date > todayStr) return null
+      const sts = lessonMemberIds(b).map(id => schedAtt[`${id}_${b.date}`])
+      const done = sts.filter(Boolean)
+      if (!done.length) return b.date === todayStr && (b.start || '') > nowT ? null : ['기록 전', '#B45309']   // 오늘 아직 시작 전이면 표시 안 함
+      if (done.length < sts.length) return [`${done.length}/${sts.length} 기록`, '#B45309']
+      if (done.every(s => s === 'attended')) return ['출석', '#3F6212']
+      return [sts.length === 1 ? ATT_LABEL[done[0]] || '기록됨' : '기록 완료', '#4B5563']
     }
-    dispSH = Math.max(0, dispSH)
-    dispEH = Math.min(24, dispEH)
-    if (dispEH <= dispSH) dispEH = Math.min(24, dispSH + 1)
-
-    // 표시 시작 시각(dispSH) 기준 슬롯 ↔ 시각 변환 (범위가 동적이라 그리드 내부에 정의).
-    const tToSlot = t => { const [h,m] = t.split(':').map(Number); return (h-dispSH)*60/SMIN + m/SMIN }
-    const slotToT = s => { const tot = dispSH*60 + s*SMIN; return String(Math.floor(tot/60)).padStart(2,'0')+':'+String(tot%60).padStart(2,'0') }
-
-    const totalSlots = (dispEH-dispSH)*60/SMIN; const totalPx = totalSlots*SPX
-
-    const nDays = cols.length
-    // 표시 요일 수(5~7)와 무관하게 항상 화면 폭에 맞춰 압축 — 월~일도 가로 스크롤
-    // 없이 한 화면에(에브리타임식). 가로 스크롤 컨테이너가 없어 세로 스와이프도 매끄러움.
-    // 좁아진 컬럼의 텍스트 밀도는 .sg-fit CSS 로 조정.
 
     return (
-      <div className="sg-wrap" style={{ overflowX: 'hidden' }}>
-        {/* sg-fit: .sg-th/.sg-dc 의 min-width 를 풀어 minmax(0,1fr) 가 실제로 압축되게 함 */}
-        <div className="sg sg-fit" style={{display:'grid',gridTemplateColumns:`44px repeat(${nDays}, minmax(0, 1fr))`,minWidth:'100%'}}>
-          <div className="sg-th-e" style={{height:'36px'}}></div>
-          {cols.map(({ d, idx, label }) => {
-            const isToday = dStr(d)===todayStr
-            return <div key={idx} className={`sg-th${isToday?' today':''}`}><span className="d">{d.getDate()}</span>{label}</div>
-          })}
-          <div className="sg-tc" style={{height:totalPx+'px',position:'relative'}}>
-            {Array.from({length:totalSlots+1}).map((_,s) => {
-              const min=s*SMIN
-              if (min%60===0) { const h=dispSH+min/60; return <div key={s} className="sg-tl" style={{top:s*SPX+'px'}}>{h}:00</div> }
-              return null
-            })}
-          </div>
-          {cols.map(({ ds }) => {
-            const dayBlocks = blocksByDate[ds] || []
-            const isToday = ds===todayStr
-            const nowTop = ((nowMin - dispSH*60)/SMIN)*SPX
-            const showNow = isToday && nowMin >= dispSH*60 && nowMin <= dispEH*60
+      <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
+        {/* 요일 띠 — 날짜 · 수업 수 */}
+        <div style={{display:'grid',gridTemplateColumns:'repeat(7, minmax(0, 1fr))',gap:'4px'}}>
+          {days.map(({ d, idx, ds }) => {
+            const on = ds === sel
+            const n = lessonCount(ds)
             return (
-              <div key={ds} className={'sg-dc'+(isToday?' today':'')} style={{height:totalPx+'px'}} onClick={e => {
-                const rect = e.currentTarget.getBoundingClientRect(); const y = e.clientY-rect.top
-                const slot = Math.round(y/SPX); const maxSlot = totalSlots
-                openAddBlock(ds, slotToT(Math.max(0,slot)), slotToT(Math.min(slot+12,maxSlot)))
-              }}>
-                {showNow && <div className="sg-now" style={{top:nowTop+'px'}}><span className="sg-now-dot"></span></div>}
-                {Array.from({length:totalSlots}).map((_,s) => {
-                  const min=s*SMIN
-                  // 정시선: 또렷한 옅은 회색 / 30분선: 흰 배경에 보이는 아주 옅은 실선(기존 흰색 dashed 는 안 보였음)
-                  if (min%60===0) return <div key={s} className="sg-hl" style={{top:s*SPX+'px',borderTop:'1px solid #D9DDCF'}}></div>
-                  if (min%30===0) return <div key={s} className="sg-hl" style={{top:s*SPX+'px',borderTop:'1px solid rgba(17,24,39,0.045)'}}></div>
-                  return null
-                })}
-                {dayBlocks.map(b => {
-                  const h = Math.max((tToSlot(b.end)-tToSlot(b.start))*SPX-2,14); const top = tToSlot(b.start)*SPX+1
-                  const col = COLORS.find(c=>c.id===b.color)||COLORS[0]
-                  const label = b.type==='lesson'?((isGroupLesson(b)?'2:1 ':'')+lessonLabel(b, members)):(b.title||'개인일정')
-                  const cancelledStyle = b.cancelled ? {opacity:0.4,textDecoration:'line-through'} : {}
-                  return (
-                    <div key={b.id} className="sg-blk" style={{top:top+'px',height:h+'px',background:b.cancelled?'#444':col.bg,color:b.cancelled?'#aaa':col.tx,...cancelledStyle}} onClick={e => { e.stopPropagation(); openEditBlock(b.id) }}>
-                      <span className="bn">{label}</span>
-                      {h>22 && <span className="bt">{b.start}~{b.end}</span>}
-                    </div>
-                  )
-                })}
-              </div>
+              <button key={ds} type="button" onClick={() => setSchedDay(ds)} aria-pressed={on}
+                style={{height:'64px',borderRadius:'14px',fontFamily:'inherit',cursor:'pointer',padding:0,
+                  border: on ? 'none' : `1px solid ${ds === todayStr ? '#84CC16' : '#E6E8E0'}`,
+                  background: on ? '#111827' : '#fff', color: on ? '#fff' : 'var(--text)',
+                  display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:'2px'}}>
+                <span style={{fontSize:'11px',fontWeight:600,opacity:0.8}}>{DAYS[idx]}</span>
+                <span style={{fontSize:'17px',fontWeight:800}}>{d.getDate()}</span>
+                <span style={{fontSize:'10px',fontWeight:700,minHeight:'13px',color: on ? '#C8F135' : '#4D7C0F'}}>{n ? `${n}개` : ''}</span>
+              </button>
             )
           })}
         </div>
+
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginTop:'4px'}}>
+          <span style={{fontSize:'19px',fontWeight:800,letterSpacing:'-0.4px'}}>
+            {selD.getMonth() + 1}월 {selD.getDate()}일 {DAYS[days.find(x => x.ds === sel).idx]}요일
+          </span>
+          <span style={{fontSize:'13px',color:'var(--text-muted)'}}>수업 {lessonCount(sel)}개</span>
+        </div>
+
+        {list.length === 0 && (
+          <div style={{textAlign:'center',padding:'28px 0',fontSize:'14px',color:'var(--text-muted)'}}>이날은 일정이 없어요</div>
+        )}
+        {list.map(b => {
+          const col = COLORS.find(c => c.id === b.color) || COLORS[0]
+          const st = statusOf(b)
+          const isLesson = b.type === 'lesson'
+          return (
+            <div key={b.id} style={{display:'flex',gap:'10px',alignItems:'stretch'}}>
+              <span style={{width:'44px',flexShrink:0,paddingTop:'13px',fontSize:'12px',fontWeight:600,color:'var(--text-muted)',fontVariantNumeric:'tabular-nums'}}>{b.start}</span>
+              <button type="button" onClick={() => openEditBlock(b.id)}
+                style={{flex:1,minWidth:0,textAlign:'left',background:'#fff',border:'none',borderRadius:'14px',padding:'12px 14px',cursor:'pointer',fontFamily:'inherit',
+                  display:'flex',gap:'10px',alignItems:'center',boxShadow:`inset 4px 0 0 ${b.cancelled ? '#D1D5DB' : col.bg}`,opacity: b.cancelled ? 0.6 : 1}}>
+                <span style={{flex:1,minWidth:0,display:'flex',flexDirection:'column',gap:'2px'}}>
+                  <span style={{display:'flex',alignItems:'center',gap:'6px',minWidth:0}}>
+                    {isLesson && isGroupLesson(b) && (
+                      <span style={{fontSize:'11px',fontWeight:900,background:'#C8F135',color:'#111827',borderRadius:'5px',padding:'1px 6px',flexShrink:0}}>2:1</span>
+                    )}
+                    <span style={{fontSize:'15px',fontWeight:700,color:'var(--text)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',
+                      textDecoration: b.cancelled ? 'line-through' : 'none'}}>
+                      {isLesson ? lessonLabel(b, members) : (b.title || '개인일정')}
+                    </span>
+                  </span>
+                  <span style={{fontSize:'12px',color:'var(--text-muted)'}}>{b.start} ~ {b.end}{b.memo ? ` · ${b.memo}` : ''}</span>
+                </span>
+                {st && <span style={{fontSize:'12px',fontWeight:700,color:st[1],flexShrink:0}}>{st[0]}</span>}
+              </button>
+            </div>
+          )
+        })}
+
+        <button type="button" onClick={() => openAddBlock(sel, null, null)}
+          style={{height:'50px',border:'1.5px dashed #C9CDC2',borderRadius:'14px',background:'#fff',fontSize:'15px',fontWeight:700,color:'#374151',cursor:'pointer',fontFamily:'inherit'}}>
+          + 수업 · 일정 추가
+        </button>
       </div>
     )
   }
@@ -5225,7 +5236,7 @@ export default function TrainerApp() {
             )}
           </div>}
 
-          {renderScheduleGrid()}
+          {renderScheduleDay()}
           </>}
         </div>
       )}
