@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { getRiskLevel } from '@trainer-log/shared/lib/churnRisk'
 import ReRegisterList, { reRegisterTargets } from './ReRegisterList'
+import ConsultList from './ConsultList'
 import { supabase } from '@trainer-log/shared/lib/supabase'
 import { lastEnd, dDay, shortDate, SOON_DAYS } from '../../lib/passPeriod'
 
 export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
   memberSearch, setMemberSearch, memberFilter, setMemberFilter, memberSort, setMemberSort,
-  onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment,
+  onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment, onRegisterConsult, showToast,
 }) {
   const [showRiskInfo, setShowRiskInfo] = useState(false)
   // 수강권 기간(105) — 회원별 마지막 만료일. 결제 · 정지로 회원 정보가 다시 불리면 같이 새로 읽는다
@@ -26,6 +27,12 @@ export default function MemberList({
         setPeriodEnds(map)
       })
   }, [trainer.id, members])
+  // 상담(108) — 진행 중인 상담 수 (등록함 · 안 함 제외), 칩 숫자용
+  const [consultCount, setConsultCount] = useState(0)
+  const loadConsultCount = () => supabase.from('consultations').select('id', { count: 'exact', head: true })
+    .eq('trainer_id', trainer.id).not('status', 'in', '(registered,lost)')
+    .then(({ count }) => setConsultCount(count || 0))
+  useEffect(() => { loadConsultCount() }, [trainer.id, members])  // eslint-disable-line react-hooks/exhaustive-deps
   // '정지' 필터 — 오늘이 정지(홀딩) 기간 안에 있는 회원
   const [holdIds, setHoldIds] = useState(null)
   useEffect(() => {
@@ -214,6 +221,23 @@ export default function MemberList({
                     </button>
                   )
                 })()}
+                {(() => {
+                  // 상담 — 등록 전 상담 · 체험한 사람 (회원 수에 안 들어감)
+                  const on = memberFilter === '상담'
+                  return (
+                    <button onClick={() => setMemberFilter('상담')}
+                      style={{flexShrink:0,height:'36px',padding:'0 14px',borderRadius:'999px',fontSize:'13px',cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',
+                        display:'flex',alignItems:'center',gap:'6px',
+                        border: on ? 'none' : '1px solid #E6E8E0',
+                        background: on ? '#111827' : '#fff',
+                        color: on ? '#fff' : '#374151',
+                        fontWeight: on ? 700 : 600}}>
+                      상담
+                      {consultCount > 0 && <span style={{minWidth:'20px',height:'20px',padding:'0 6px',boxSizing:'border-box',borderRadius:'999px',background:'#c8f135',color:'#111827',
+                        fontSize:'12px',fontWeight:800,display:'inline-flex',alignItems:'center',justifyContent:'center'}}>{consultCount}</span>}
+                    </button>
+                  )
+                })()}
                 {canUse('risk_analysis') && Object.keys(riskMap).length > 0 && (() => {
                   const riskCount = members.filter(m => {
                     const rs = riskMap[m.id]
@@ -270,7 +294,9 @@ export default function MemberList({
                 </div>
               )}
 
-              {memberFilter === '재등록' ? (
+              {memberFilter === '상담' ? (
+                <ConsultList trainer={trainer} onRegister={onRegisterConsult} showToast={showToast} onChanged={loadConsultCount} />
+              ) : memberFilter === '재등록' ? (
                 <ReRegisterList trainer={trainer} members={members} onOpenPayment={onOpenPayment} periodEnds={periodEnds}
                   targets={reRegisterTargets(members, periodEnds).filter(m => !searchQ || m.name.toLowerCase().includes(searchQ))} />
               ) : <>

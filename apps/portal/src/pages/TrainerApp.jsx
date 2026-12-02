@@ -2774,7 +2774,7 @@ export default function TrainerApp() {
   async function addMember() {
     if (!addForm.name || !addForm.phone) { showToast('이름과 전화번호를 입력해주세요'); return }
     try {
-      const { error: insErr } = await supabase.from('members').insert({
+      const { data: inserted, error: insErr } = await supabase.from('members').insert({
         trainer_id: trainer.id, name: addForm.name, kakao_phone: addForm.kakao_phone, phone: addForm.phone,
         birthdate: addForm.birthdate || null, address: addForm.address || null,
         email: addForm.email || null, special_notes: addForm.special_notes || null,
@@ -2783,8 +2783,13 @@ export default function TrainerApp() {
         visit_source_memo: addForm.visit_source_memo || null,
         total_sessions: parseInt(addForm.total)||0, done_sessions: parseInt(addForm.done)||0,
         session_price: parseInt(addForm.price)||0, memo: addForm.memo
-      })
+      }).select('id').single()
       if (insErr) throw insErr
+      if (pendingConsultRef.current) {   // 108: 상담에서 온 등록이면 그 상담을 '등록함'으로
+        await supabase.from('consultations').update({ status: 'registered', member_id: inserted.id, registered_at: new Date().toISOString() })
+          .eq('id', pendingConsultRef.current)
+        pendingConsultRef.current = null
+      }
       await loadMembers(); setActivePage('page-members'); setTab('members'); showToast('✓ 회원이 추가됐어요')
       trackEvent('member_added', { is_first: members.length === 0, member_count: members.length + 1 })
     } catch(e) { showToast(e?.hint === 'member_limit' ? e.message : '오류: ' + e.message) }
@@ -2809,6 +2814,7 @@ export default function TrainerApp() {
 
   // 회원 추가 화면 열기 — 빈 입력 칸으로
   function goAddMember() {
+    pendingConsultRef.current = null
     setAddForm({name:'',kakao_phone:'',phone:'',birthdate:'',address:'',email:'',special_notes:'',purpose:'체형교정',visit_source:'',visit_source_memo:'',total:'',done:'0',price:'',memo:''})
     setActivePage('page-add-member')
   }
@@ -2819,6 +2825,20 @@ export default function TrainerApp() {
     return aiQuota && 'member_limit' in aiQuota
       ? (aiQuota.member_limit ?? Infinity)
       : (featureGates[tier]?.member_limit ?? 9999)
+  }
+  // 108: 상담 → '회원으로 등록' — 회원 추가 화면을 상담 내용으로 채워 연다. 저장되면 그 상담을 '등록함'으로 바꾼다
+  const pendingConsultRef = useRef(null)
+  const CONSULT_TO_VISIT = { '인스타그램': ['SNS', '인스타그램'], '네이버': ['인터넷', '네이버'], '지인 소개': ['소개', ''], '당근': ['인터넷', '당근'], '지나가다': ['기타', '지나가다'], '기타': ['기타', ''] }
+  function registerConsult(c) {
+    const limit = memberLimitNow()
+    if (members.length >= limit) { showToast(HIDE_PURCHASE ? `회원은 최대 ${limit}명까지 등록할 수 있어요.` : `현재 플랜에서는 최대 ${limit}명까지 등록 가능해요. 플랜 업그레이드 후 이용하세요.`); return }
+    const digits = (c.phone || '').replace(/\D/g, '')
+    const [vs, vsMemo] = CONSULT_TO_VISIT[c.source] || ['', '']
+    setAddForm({name:c.name||'',kakao_phone:c.phone||'',phone:digits.slice(-4),birthdate:'',address:'',email:'',special_notes:'',
+      purpose:['체형교정','근비대','다이어트','체력향상','재활','스포츠퍼포먼스','유지관리','기타'].includes(c.purpose) ? c.purpose : '체형교정',
+      visit_source:vs,visit_source_memo:vsMemo,total:'',done:'0',price:'',memo:c.memo||''})
+    pendingConsultRef.current = c.id
+    setActivePage('page-add-member')
   }
   function startAddMember() {
     const limit = memberLimitNow()
@@ -4842,6 +4862,7 @@ export default function TrainerApp() {
           memberSort={memberSort} setMemberSort={setMemberSort}
           onOpenReadModal={() => setShowReadModal(true)} onAddMember={startAddMember} goAddMember={goAddMember}
           openRecord={openRecord} quickToggleToday={quickToggleToday} openEditMember={openEditMember}
+          onRegisterConsult={registerConsult} showToast={showToast}
           onOpenPayment={id => {
             setCurrentMemberId(id)
             setPaymentTab('pay')
