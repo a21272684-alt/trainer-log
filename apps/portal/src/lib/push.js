@@ -53,7 +53,7 @@ export async function subscribeMemberPush(memberId) {
 // 저장된 구독 + 종류별 설정 (없으면 null)
 export async function getMemberPush(memberId) {
   const { data } = await supabase.from('member_push_subscriptions')
-    .select('notify_log, notify_booking, notify_reminder')
+    .select('notify_log, notify_booking, notify_reminder, notify_attendance')
     .eq('member_id', memberId).maybeSingle()
   return data || null
 }

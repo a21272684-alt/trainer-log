@@ -43,6 +43,7 @@ import { Link } from 'react-router-dom'
 import { EXERCISE_DB } from '../lib/exercises'
 import { exerciseIllustration } from '../lib/exerciseIllustrations'
 import { lessonMemberIds, isGroupLesson, lessonLabel } from '../lib/lessonMembers'
+import AttendanceChecks from './trainer/AttendanceChecks'
 import '../styles/trainer.css'
 import { computeRiskScore, getRiskLevel, RISK_LEVELS } from '@trainer-log/shared/lib/churnRisk'
 import {
@@ -4908,6 +4909,8 @@ export default function TrainerApp() {
           onOpenReadModal={() => setShowReadModal(true)} onAddMember={startAddMember} goAddMember={goAddMember}
           openRecord={openRecord} quickToggleToday={quickToggleToday} openEditMember={openEditMember}
           onRegisterConsult={registerConsult} showToast={showToast}
+          notice={<AttendanceChecks trainerId={trainer?.id} members={members} refreshKey={ptrTick} showToast={showToast}
+            onResolved={() => { loadMembers(); loadTodayAttendance() }} />}
           onOpenPayment={id => {
             setCurrentMemberId(id)
             setPaymentTab('pay')

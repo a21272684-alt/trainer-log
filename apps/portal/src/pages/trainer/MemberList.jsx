@@ -14,6 +14,7 @@ export default function MemberList({
   trainer, members, logs, riskMap, todayAttendSet, canUse,
   memberSearch, setMemberSearch, memberFilter, setMemberFilter, memberSort, setMemberSort,
   onOpenReadModal, onAddMember, goAddMember, openRecord, quickToggleToday, openEditMember, onOpenPayment, onRegisterConsult, showToast,
+  notice,   // 맨 위 알림 (회원 확인 요청 등)
 }) {
   const [showRiskInfo, setShowRiskInfo] = useState(false)
   // 수강권 기간(105) — 회원별 마지막 만료일. 결제 · 정지로 회원 정보가 다시 불리면 같이 새로 읽는다
@@ -47,6 +48,7 @@ export default function MemberList({
   }, [memberFilter, trainer.id])
   return (
       <div className="page-t">
+        {notice}
         {/* 제목 줄 — 회원 수 | 일지 확인 현황 · 회원 추가 */}
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'12px'}}>
           <div style={{display:'flex',alignItems:'baseline',gap:'6px'}}>
