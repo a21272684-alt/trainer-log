@@ -11,20 +11,25 @@ const HIDE_PURCHASE = isNativeApp()
 // 오운 앱(안드로이드 TWA · iOS · 홈 화면 앱) 안에서 연 랜딩 — 맨 아래 '앱 설치' 띠를 숨김
 const IN_APP = detectPlatform() !== 'web'
 const PURCHASE_FAQ_RE = /가격|요금|충전|구독|결제|유료|\bPro\b|프리미엄|Premium/i
-const WEB_ONLY_FAQ_RE = /홈 화면|PWA|브라우저/i
+// '알림을 켜' = 회원 알림 FAQ — iOS 앱은 회원 알림이 1.1(APNs) 전까지 없음
+const WEB_ONLY_FAQ_RE = /홈 화면|PWA|브라우저|알림을 켜/i
 // iOS 앱 소개 화면에선 앱에 없는 기능을 소개하지 않는다 (4.2 · 2.3.1)
-//  - 커뮤니티: 웹 전용 · 아직 비공개 / PDF 저장: iOS 앱에선 숨김(#132)
+//  - 커뮤니티: 웹 전용 · 아직 비공개 / PDF 저장: iOS 앱에선 숨김(#132) / 회원 알림: iOS 1.1 전까지 없음
 const appMemberFeatures = list => list
-  .filter(f => !/커뮤니티/.test(`${f.title || ''} ${f.desc || ''}`))
+  .filter(f => !/커뮤니티/.test(`${f.title || ''} ${f.desc || ''}`) && f.title !== '알림')
   .map(f => /PDF/i.test(f.desc || '') ? { ...f, desc: '트레이너가 보낸 수업일지를 앱에서 바로 확인해요' } : f)
 
 // ── 데이터 ────────────────────────────────────────────────────
 
 
 const MEMBER_FEATURES = [
-  { icon: '📋', title: '수업일지 열람', desc: 'PDF 저장·복사로 내 성장 기록을 언제든 꺼내볼 수 있어요' },
-  { icon: '⚖️', title: '체중·건강 추적', desc: '공복/저녁 체중, 수면 레벨을 기록하고 14일 추이를 확인' },
-  { icon: '🏃', title: '개인운동 일지', desc: '60+ 종목 자동완성, 세트·볼륨 계산, 운동 동작 일러스트' },
+  { icon: '일지', title: '수업일지 받기', desc: '트레이너가 보낸 수업일지를 앱에서 바로 확인 · 공유 카드로 자랑하기' },
+  { icon: '알림', title: '알림', desc: '새 수업일지 · 수업 신청 결과 · 수업 전날에 알려줘요' },
+  { icon: '신청', title: '수업 신청', desc: '트레이너 시간표에서 원하는 시간을 골라 신청' },
+  { icon: '체중', title: '체중 · 건강 추적', desc: '공복/저녁 체중, 수면 레벨, 14일 추이' },
+  { icon: '체성분', title: '체성분 변화', desc: '트레이너가 잰 골격근량 · 체지방률 변화를 그래프로' },
+  { icon: '식단', title: '식단 기록', desc: '사진을 올리면 AI가 음식과 열량을 정리 · 식약처 음식 정보 기반' },
+  { icon: '운동', title: '개인운동 일지', desc: '60+ 종목 자동완성, 세트 · 볼륨 계산, 운동 동작 그림' },
 ]
 
 const PROBLEMS = [
@@ -45,30 +50,29 @@ const PROBLEMS = [
   },
 ]
 
+// 기능 소개 — tag 가 같은 항목끼리 한 묶음으로 보여요 (관리자 화면 '솔루션'에서 태그로 묶음 지정)
 const SOLUTIONS = [
-  {
-    icon: '✦',
-    title: '녹음만 올리면 일지가 완성돼요',
-    desc: 'AI가 수업 내용을 분석해 운동 종목·세트·피드백을 완성된 일지로 만들어줘요. 회원에게는 회원 앱으로 바로 발송.',
-    tag: 'AI 수업일지',
-  },
-  {
-    icon: '🔔',
-    title: '이탈 징후를 미리 알려줘요',
-    desc: '출석률·건강기록·수업 평점을 분석해 이탈위험 회원을 자동으로 감지해요. 연락 타이밍을 놓치지 마세요.',
-    tag: '이탈위험 감지',
-  },
-  {
-    icon: '📊',
-    title: '매출이 실시간으로 계산돼요',
-    desc: '결제를 등록하면 세션 단가·잔존가치·월 매출이 자동으로 집계돼요. 대관·프리랜서·정직원 고용형태별 세금 계산도 지원해요.',
-    tag: '매출 자동 분석',
-  },
+  { tag: 'AI 수업일지', title: '말로 하든 글로 쓰든 일지 완성', desc: '음성 인식 · 직접 입력 모두 돼요. 운동 · 세트 · 피드백 · 다음 목표까지 AI가 정리해요' },
+  { tag: 'AI 수업일지', title: 'AI 해석 관점 6가지', desc: '재활 · 동기부여 · 퍼포먼스 · 다이어트 등 회원 목표에 맞춘 코멘트' },
+  { tag: 'AI 수업일지', title: '사진 · 영상 첨부', desc: '수업 영상은 폰에서 자동으로 압축돼 끊김 없이 전달' },
+  { tag: 'AI 수업일지', title: '회원 앱으로 발송 · 확인 여부', desc: '보낸 일지를 회원이 열어봤는지 한눈에' },
+  { tag: '회원 관리', title: '재등록 챙기기', desc: '곧 끝나는 회원 · 끝난 회원을 모아 보고 재등록률 확인' },
+  { tag: '회원 관리', title: '이탈위험 · AI 회원 분석', desc: '출석 · 건강기록 · 수업 평점으로 이탈 신호를 미리 알려줘요' },
+  { tag: '회원 관리', title: '상담 회원 관리', desc: '등록 전 상담 · 체험한 사람과 연락할 날, 등록 전환율' },
+  { tag: '회원 관리', title: '회원 메모 · 생일', desc: '상담 · 부상 이력을 날짜별로, 이번 주 생일 알림' },
+  { tag: '회원 관리', title: '체성분 기록', desc: '골격근량 · 체지방률 변화 그래프, 회원 앱에서도 확인' },
+  { tag: '회원 관리', title: '회원 일괄 등록', desc: '여러 명을 한 번에 등록해 바로 시작' },
+  { tag: '수업 · 출석', title: '주간 시간표 · 반복 추가', desc: '회원 · 요일 · 횟수만 고르면 여러 주 수업이 한 번에' },
+  { tag: '수업 · 출석', title: '수업 신청 승인', desc: '회원이 시간표에서 신청하면 트레이너가 승인' },
+  { tag: '수업 · 출석', title: '출석 · 노쇼 기록', desc: '지난 수업도 날짜로 기록, 출결 정책에 맞춰 세션 차감' },
+  { tag: '수업 · 출석', title: '수업 전 알림', desc: '다음 수업이 다가오면 알림으로 알려줘요' },
+  { tag: '수강권 · 매출', title: '수강권 기간 · 정지', desc: '만료일 D-day, 정지하면 기간 자동 연장' },
+  { tag: '수강권 · 매출', title: '결제 · 환불', desc: '환불하면 남은 수업 · 기간 · 매출이 자동 정리' },
+  { tag: '수강권 · 매출', title: '매출 · 정산 자동 집계', desc: '세션 단가 · 잔존 가치 · 월 매출 · 고용형태별 세금' },
 ]
 
 const STATS = [
-  { num: '3분', label: '첫 수업일지 완성까지', sub: '녹음 업로드부터 발송까지' },
-  { num: '98%', label: '리포트 평균 열람률', sub: '회원이 실제로 확인하는 일지' },
+  { num: '3분', label: '첫 수업일지 완성까지', sub: '말이나 글로 브리핑하고 발송까지' },
   { num: '0원', label: '시작 비용', sub: '무료 플랜으로 지금 바로 시작' },
 ]
 
@@ -202,7 +206,10 @@ const COMPARISON = [
   { feature: '이탈 회원 감지',    legacy: '감 또는 직접 연락',          ours: 'AI 이탈위험 자동 알림' },
   { feature: '매출 계산',         legacy: '엑셀·메모장 수기 집계',      ours: '결제 등록 시 자동 집계' },
   { feature: '건강 기록 추적',    legacy: '없음',                      ours: '체중·수면·체성분 추적' },
-  { feature: '회원 전용 포털',    legacy: '없음',                      ours: '전용 포털 + 개인운동 일지' },
+  { feature: '재등록 · 수강권 기간', legacy: '달력 · 메모로 직접',      ours: '곧 끝나는 회원 자동 정리' },
+  { feature: '상담 회원 관리',    legacy: '카톡 · 수첩',               ours: '연락할 날 · 등록률' },
+  { feature: '정지 · 환불 계산',  legacy: '날짜 직접 계산',             ours: '기간 · 매출 자동 반영' },
+  { feature: '회원 전용 앱',      legacy: '없음',                      ours: '전용 앱 + 개인운동 일지' },
   { feature: '시작 비용',         legacy: '유료 구독 필요',             ours: '0원 (무료 플랜)' },
 ]
 
@@ -226,6 +233,14 @@ const FAQS = [
   {
     q: '스마트폰에서도 잘 되나요?',
     a: '네. 모바일 브라우저에 최적화되어 있어요. 홈 화면에 추가(PWA)하면 앱처럼 사용할 수 있고, 수업 전 푸시 알림도 받을 수 있어요.',
+  },
+  {
+    q: '회원에게 알림이 가나요?',
+    a: '네. 회원이 회원 앱에서 알림을 켜면 새 수업일지 · 수업 신청 결과 · 수업 전날에 알려줘요.',
+  },
+  {
+    q: '기록은 얼마나 보관되나요?',
+    a: '탈퇴하거나 트레이너가 회원을 삭제하기 전까지 기록은 계속 남아 있어요. 다만 90일이 지난 수업일지 사진 · 영상은 자동으로 지워질 수 있어서, 필요한 파일은 미리 휴대폰에 저장해 두세요.',
   },
   {
     q: 'Pro 플랜 가격은 얼마인가요?',
@@ -431,9 +446,9 @@ export default function Landing() {
   const [portalButtons,  setPortalButtons]  = useState({ trainer: true, member: true, community: true, crm: true })
   const [aiHighlight,    setAiHighlight]    = useState({
     badge: 'AI POWERED',
-    headline: '수업 후 녹음 파일만 올리면\n수업일지가 완성됩니다',
-    desc: 'Gemini AI가 음성을 분석해 운동 종목·세트·느낀점을 자동으로 일지로 변환해요.\n완성된 일지는 회원 앱으로 회원에게 즉시 전달됩니다.',
-    steps: '녹음 업로드,AI 분석,일지 완성,회원앱 발송',
+    headline: '수업 후 말로 하거나 글로 써도\n수업일지가 완성됩니다',
+    desc: '음성 인식 · 직접 입력 모두 돼요. AI가 운동 종목·세트·느낀점을 일지로 정리해요.\n완성된 일지는 회원 앱으로 회원에게 즉시 전달됩니다.',
+    steps: '말 · 글로 브리핑,AI 분석,일지 완성,회원앱 발송',
   })
 
   useEffect(() => {
@@ -643,76 +658,79 @@ export default function Landing() {
             </div>
           </div>
 
-          {/* ── 우: 폰 목업 (AI 수업일지 작성 화면 CSS 재현) ── */}
+          {/* ── 우: 폰 목업 — 지금 트레이너 앱의 회원 화면 · 일지 쓰기 (CSS 재현, 실제 크기의 약 70%) ── */}
           <div className="ld-phone-wrap" style={{display:'flex',justifyContent:'center'}}>
             <div className="ld-phone" style={{
-              width:'288px',background:'#fff',borderRadius:'34px',padding:'10px',
+              width:'288px',background:'#fff',borderRadius:'34px',padding:'8px',
               border:'9px solid #0f172a',
               boxShadow:'0 30px 70px rgba(15,23,42,0.28),0 8px 20px rgba(15,23,42,0.12)'}}>
-              <div style={{borderRadius:'24px',overflow:'hidden',background:'#f8fafc'}}>
+              <div style={{borderRadius:'24px',overflow:'hidden',background:'#F7F8F4',padding:'12px 11px 14px',textAlign:'left'}}>
 
-                {/* 상단바 */}
-                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
-                  padding:'11px 13px',background:'#fff',borderBottom:'1px solid #eef2f7'}}>
-                  <div style={{display:'flex',alignItems:'center',gap:'4px',fontWeight:900,fontSize:'14px',color:'#0f172a'}}>
-                    <span>🏠</span><span>오</span>
-                    <span style={{background:'#c8f135',borderRadius:'5px',padding:'1px 5px'}}>운</span>
+                {/* 회원 머리글 */}
+                <div style={{display:'flex',alignItems:'center',gap:'8px',marginBottom:'10px'}}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                  <span style={{width:'28px',height:'28px',borderRadius:'50%',background:'#E9EBE4',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'11px',fontWeight:800,color:'#111827',flexShrink:0}}>김</span>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:'12px',fontWeight:800,color:'#111827',letterSpacing:'-0.3px'}}>김오운</div>
+                    <div style={{fontSize:'8.5px',color:'#6B7280'}}>체형교정 · 뒷자리 1234</div>
                   </div>
-                  <span style={{fontSize:'9px',color:'#94a3b8',border:'1px solid #e2e8f0',
-                    borderRadius:'12px',padding:'3px 8px'}}>⚙ AI 설정</span>
+                  <span style={{fontSize:'8.5px',fontWeight:700,color:'#374151',border:'1px solid #E6E8E0',background:'#fff',borderRadius:'7px',padding:'4px 8px'}}>정지</span>
                 </div>
 
-                {/* 회원 정보 */}
-                <div style={{padding:'11px 13px 0'}}>
-                  <div style={{fontSize:'13px',fontWeight:800,color:'#0f172a'}}>오운(회원용)</div>
-                  <div style={{fontSize:'9px',color:'#94a3b8',marginTop:'1px'}}>· 체형교정 · PT 진행 중</div>
-                  {/* 세션 현황 */}
-                  <div style={{marginTop:'9px',background:'#fff',border:'1px solid #eef2f7',
-                    borderRadius:'10px',padding:'9px 10px'}}>
-                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'6px'}}>
-                      <span style={{fontSize:'9px',fontWeight:700,color:'#475569'}}>세션 현황</span>
-                      <span style={{fontSize:'8px',fontWeight:700,color:'#3f6212',
-                        background:'rgba(200,241,53,0.35)',borderRadius:'8px',padding:'2px 7px'}}>6회 완료 · 4회 남음</span>
+                {/* 한눈 요약 — 잉크 카드 */}
+                <div style={{background:'#111827',borderRadius:'14px',padding:'11px',color:'#fff',marginBottom:'10px'}}>
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))'}}>
+                    <div>
+                      <div style={{fontSize:'8px',color:'#9CA3AF'}}>남은 세션</div>
+                      <div style={{fontSize:'17px',fontWeight:900,color:'#C8F135',marginTop:'1px'}}>6<span style={{fontSize:'8.5px',fontWeight:600,color:'#9CA3AF'}}> / 10회</span></div>
                     </div>
-                    <div style={{height:'5px',borderRadius:'3px',background:'#eef2f7',overflow:'hidden'}}>
-                      <div style={{width:'60%',height:'100%',background:'#84cc16',borderRadius:'3px'}}/>
+                    <div style={{paddingLeft:'9px',borderLeft:'1px solid #1F2937'}}>
+                      <div style={{fontSize:'8px',color:'#9CA3AF'}}>진행률</div>
+                      <div style={{fontSize:'17px',fontWeight:900,marginTop:'1px'}}>40%</div>
+                    </div>
+                    <div style={{paddingLeft:'9px',borderLeft:'1px solid #1F2937'}}>
+                      <div style={{fontSize:'8px',color:'#9CA3AF'}}>마지막 수업</div>
+                      <div style={{fontSize:'13px',fontWeight:800,marginTop:'4px'}}>3일 전</div>
                     </div>
                   </div>
+                  <div style={{height:'4px',borderRadius:'2px',background:'#374151',marginTop:'10px',overflow:'hidden'}}>
+                    <div style={{width:'40%',height:'100%',background:'#C8F135',borderRadius:'2px'}}/>
+                  </div>
                 </div>
 
-                {/* 탭 */}
-                <div style={{display:'flex',gap:'2px',padding:'10px 13px 0',fontSize:'9px',fontWeight:700}}>
-                  <span style={{color:'#0f172a',borderBottom:'2px solid #84cc16',padding:'5px 4px'}}>📝 수업일지</span>
-                  <span style={{color:'#cbd5e1',padding:'5px 4px'}}>📋 출석부</span>
-                  <span style={{color:'#cbd5e1',padding:'5px 4px'}}>💪 건강기록</span>
+                {/* 탭 — 세그먼트 */}
+                <div style={{display:'grid',gridAutoFlow:'column',gridAutoColumns:'minmax(0,1fr)',gap:'1px',padding:'3px',background:'#ECEEE7',borderRadius:'10px',marginBottom:'10px'}}>
+                  {['일지','출석','건강','메모','운동','식단','AI'].map((t,i) => (
+                    <span key={t} style={{textAlign:'center',fontSize:'8.5px',padding:'5px 0',borderRadius:'7px',
+                      fontWeight: i === 0 ? 800 : 600, color: i === 0 ? '#111827' : '#6B7280',
+                      background: i === 0 ? '#fff' : 'transparent', boxShadow: i === 0 ? '0 1px 2px rgba(17,24,39,0.1)' : 'none'}}>{t}</span>
+                  ))}
                 </div>
 
-                {/* 본문 — AI 음성 버튼 + 브리핑 + AI 관점 */}
-                <div style={{padding:'11px 13px 14px',background:'#f8fafc'}}>
-                  <div style={{background:'#eef4ff',border:'1px solid #dbe7ff',borderRadius:'10px',
-                    padding:'12px',textAlign:'center',fontSize:'11px',fontWeight:800,
-                    color:'#1d4ed8',marginBottom:'8px'}}>
-                    🤖 AI 음성으로 일지 쓰기
+                {/* 일지 쓰기 카드 */}
+                <div style={{background:'#fff',borderRadius:'14px',padding:'10px',border:'1px solid #EEF0EA'}}>
+                  {/* 말로 일지 쓰기 — 잉크 버튼 */}
+                  <div style={{display:'flex',alignItems:'center',gap:'8px',background:'#111827',borderRadius:'11px',padding:'9px 10px',marginBottom:'7px'}}>
+                    <span style={{width:'24px',height:'24px',borderRadius:'50%',background:'#C8F135',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#111827" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                    </span>
+                    <span>
+                      <span style={{display:'block',fontSize:'10.5px',fontWeight:800,color:'#fff'}}>말로 일지 쓰기</span>
+                      <span style={{display:'block',fontSize:'8px',color:'#9CA3AF'}}>탭하고 1분만 말하면 받아 적어요</span>
+                    </span>
                   </div>
-                  <div style={{background:'#fff',border:'1px dashed #cbd5e1',borderRadius:'9px',
-                    padding:'9px',textAlign:'center',fontSize:'8px',color:'#94a3b8',marginBottom:'8px'}}>
-                    🖼️ 사진·영상 첨부 (최대 5개)
+                  {/* 직접 입력 */}
+                  <div style={{border:'1px solid #E6E8E0',borderRadius:'9px',padding:'7px 8px',fontSize:'8.5px',color:'#374151',lineHeight:1.55,marginBottom:'7px'}}>
+                    스쿼트 3세트 무릎 안 모이게 교정, 힙힌지 감 잡음. 다음엔 코어 드릴 추가
                   </div>
-                  <div style={{fontSize:'8px',fontWeight:700,color:'#475569',marginBottom:'4px'}}>수업 내용 브리핑</div>
-                  <div style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:'9px',
-                    padding:'9px',fontSize:'8px',color:'#cbd5e1',lineHeight:1.6,minHeight:'46px',marginBottom:'10px'}}>
-                    음성인식을 사용하면 분석 후 텍스트로 변환됩니다. 직접 입력도 가능해요.
-                  </div>
-                  <div style={{fontSize:'8px',fontWeight:700,color:'#94a3b8',textAlign:'center',marginBottom:'7px'}}>— AI 해석 관점 —</div>
-                  <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'5px',fontSize:'8px',fontWeight:700}}>
-                    <div style={{background:'#fdf2f8',border:'1px solid #fbcfe8',color:'#be185d',
-                      borderRadius:'8px',padding:'7px',textAlign:'center'}}>🩹 재활·부상 케어</div>
-                    <div style={{background:'#fff',border:'1px solid #e2e8f0',color:'#64748b',
-                      borderRadius:'8px',padding:'7px',textAlign:'center'}}>💪 동기부여·심리</div>
-                    <div style={{background:'#fff',border:'1px solid #e2e8f0',color:'#64748b',
-                      borderRadius:'8px',padding:'7px',textAlign:'center'}}>🏆 퍼포먼스·기술</div>
-                    <div style={{background:'#fff',border:'1px solid #e2e8f0',color:'#64748b',
-                      borderRadius:'8px',padding:'7px',textAlign:'center'}}>🥗 다이어트·체성분</div>
+                  {/* AI 해석 관점 */}
+                  <div style={{fontSize:'9px',fontWeight:800,color:'#111827',marginBottom:'5px'}}>AI 해석 관점</div>
+                  <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px'}}>
+                    {['재활 · 부상 케어','동기부여 · 심리','퍼포먼스 · 기술','다이어트 · 체성분'].map((t,i) => (
+                      <span key={t} style={{textAlign:'center',fontSize:'8.5px',padding:'6px 2px',borderRadius:'8px',
+                        fontWeight: i === 0 ? 700 : 600, color: i === 0 ? '#fff' : '#374151',
+                        background: i === 0 ? '#111827' : '#fff', border: i === 0 ? '1px solid #111827' : '1px solid #E6E8E0'}}>{t}</span>
+                    ))}
                   </div>
                 </div>
 
@@ -725,7 +743,7 @@ export default function Landing() {
 
       {/* ── 숫자 기반 신뢰 지표 (CountUp) ── */}
       <section style={{background:'#fff',borderTop:'1px solid #f1f5f9',borderBottom:'1px solid #f1f5f9',padding:'40px 24px'}}>
-        <div style={{maxWidth:'860px',margin:'0 auto',display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:'24px',textAlign:'center'}}>
+        <div style={{maxWidth:'860px',margin:'0 auto',display:'grid',gridTemplateColumns:`repeat(${stats.length},1fr)`,gap:'24px',textAlign:'center'}}>
           {stats.map((s,i) => (
             <SlideCard key={i} delay={i * 150}>
               <div style={{padding:'8px'}}>
@@ -776,7 +794,6 @@ export default function Landing() {
             .ld-sx-grid{grid-template-columns:1fr !important;gap:36px !important}
             .ld-sx-mockup{order:2}
             .ld-sx-text{order:1;text-align:center}
-            .ld-sx-list{text-align:left;max-width:420px;margin:0 auto}
           }
           @media (prefers-reduced-motion:reduce){.ld-floaty{animation:none !important}}
         `}</style>
@@ -788,30 +805,13 @@ export default function Landing() {
             <FadeUp>
               <div style={{fontSize:'11px',fontWeight:700,letterSpacing:'0.13em',color:'#16a34a',marginBottom:'12px'}}>SOLUTION</div>
               <h2 style={{fontSize:'clamp(24px,4vw,34px)',fontWeight:800,color:'#0f172a',letterSpacing:'-1px',margin:'0 0 12px',lineHeight:1.25}}>
-                녹음만 올리면<br/>AI가 일지를 완성해요
+                수업부터 재등록까지<br/>한 앱에서 끝나요
               </h2>
-              <p style={{fontSize:'15px',color:'#64748b',margin:'0 0 28px',lineHeight:1.6}}>
-                수업 후 1분 브리핑이면 끝. AI가 운동·세트·피드백·다음 목표까지
-                완성된 일지로 만들어 회원에게 바로 전달돼요.
+              <p style={{fontSize:'15px',color:'#64748b',margin:0,lineHeight:1.6}}>
+                수업 후 말로 하거나 글로 짧게 브리핑하면 AI가 일지를 완성해 회원에게 바로 전달해요.
+                회원 챙기기 · 출석 · 매출 정리도 따로 하지 않아도 돼요.
               </p>
             </FadeUp>
-            <div className="ld-sx-list" style={{display:'flex',flexDirection:'column',gap:'14px'}}>
-              {solutions.map((s,i) => (
-                <FadeUp key={i} delay={i * 90}>
-                  <div style={{display:'flex',gap:'12px',alignItems:'flex-start'}}>
-                    <span style={{fontSize:'18px',flexShrink:0,marginTop:'1px'}}>{s.icon}</span>
-                    <div>
-                      <div style={{display:'flex',alignItems:'center',gap:'7px',marginBottom:'3px',flexWrap:'wrap'}}>
-                        <span style={{fontSize:'14px',fontWeight:700,color:'#0f172a',letterSpacing:'-0.3px'}}>{s.title}</span>
-                        <span style={{fontSize:'10px',fontWeight:700,color:'#16a34a',background:'rgba(22,163,74,0.1)',
-                          padding:'2px 8px',borderRadius:'20px'}}>{s.tag}</span>
-                      </div>
-                      <div style={{fontSize:'12.5px',color:'#64748b',lineHeight:1.6}}>{s.desc}</div>
-                    </div>
-                  </div>
-                </FadeUp>
-              ))}
-            </div>
           </div>
 
           {/* 우: 폰 목업 — 완성된 AI 수업일지 결과 화면 (CSS 재현, 이름은 '회원님' 일반화) */}
@@ -870,7 +870,7 @@ export default function Landing() {
                   {/* 하단 탭 */}
                   <div style={{display:'flex',borderTop:'1px solid #f1f5f9',fontSize:'7px',
                     fontWeight:700,textAlign:'center'}}>
-                    {['📄 수업일지','⚖️ 체중','🍱 식단','🏃 운동','💬 커뮤니티'].map((t,i)=>(
+                    {['📄 수업일지','⚖️ 체중','🍱 식단','🏃 운동'].map((t,i)=>(
                       <span key={i} style={{flex:1,padding:'8px 2px',
                         color:i===0?'#16a34a':'#cbd5e1'}}>{t}</span>
                     ))}
@@ -881,6 +881,34 @@ export default function Landing() {
             </div>
           </FadeUp>
 
+        </div>
+
+        {/* 기능 묶음 — 태그가 같은 항목끼리 한 카드 (첫 등장 순서대로) */}
+        <div style={{maxWidth:'1080px',margin:'48px auto 0',display:'grid',
+          gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,300px),1fr))',gap:'14px',alignItems:'start'}}>
+          {[...new Set(solutions.map(s => s.tag || '기능'))].map((tag, gi) => (
+            <FadeUp key={tag} delay={gi * 90}>
+              <div style={{background:'#F7F8F4',borderRadius:'20px',padding:'20px 18px',display:'flex',flexDirection:'column',gap:'12px'}}>
+                <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
+                  <span style={{width:'32px',height:'32px',borderRadius:'10px',background:'#c8f135',color:'#111827',
+                    display:'flex',alignItems:'center',justifyContent:'center',fontSize:'14px',fontWeight:900,flexShrink:0}}>{gi + 1}</span>
+                  <span style={{fontSize:'17px',fontWeight:800,color:'#0f172a',letterSpacing:'-0.4px'}}>{tag}</span>
+                </div>
+                {solutions.filter(s => (s.tag || '기능') === tag).map((s, i) => (
+                  <div key={i} style={{display:'flex',gap:'10px',alignItems:'flex-start'}}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4d7c0f" strokeWidth="2.6"
+                      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{marginTop:'3px',flexShrink:0}}>
+                      <path d="M5 12l5 5L20 7" />
+                    </svg>
+                    <div style={{minWidth:0}}>
+                      <div style={{fontSize:'14px',fontWeight:700,color:'#0f172a',letterSpacing:'-0.3px'}}>{s.title}</div>
+                      <div style={{fontSize:'12.5px',color:'#475569',lineHeight:1.55,marginTop:'2px'}}>{s.desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </FadeUp>
+          ))}
         </div>
       </section>
 
@@ -936,7 +964,7 @@ export default function Landing() {
               <h2 style={{fontSize:'clamp(22px,4vw,32px)',fontWeight:800,color:'#0f172a',letterSpacing:'-1px',margin:'0 0 10px',lineHeight:1.3}}>
                 리포트를 받은 회원들의 반응
               </h2>
-              <p style={{fontSize:'14px',color:'#64748b',margin:0}}>실제 회원들이 보내온 메시지예요</p>
+              <p style={{fontSize:'14px',color:'#64748b',margin:0}}>수업일지를 받으면 이런 반응을 받아요 (예시)</p>
             </div>
           </FadeUp>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:'14px'}}>
@@ -1117,7 +1145,7 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── 회원 포털 — 좌 폰 목업(개인운동 일지·근육 다이어그램) / 우 텍스트 (교차) ── */}
+      {/* ── 회원 앱 — 좌 폰 목업(개인운동 일지·운동 동작 그림) / 우 텍스트 (교차) ── */}
       <section style={{background:'transparent',padding:'88px 24px'}}>
         <style>{`
           @media (max-width:880px){
@@ -1130,7 +1158,7 @@ export default function Landing() {
         <div className="ld-mx-grid" style={{maxWidth:'1080px',margin:'0 auto',display:'grid',
           gridTemplateColumns:'0.86fr 1fr',gap:'56px',alignItems:'center'}}>
 
-          {/* 좌: 폰 목업 — 개인운동 일지 (근육 다이어그램) */}
+          {/* 좌: 폰 목업 — 개인운동 일지 (운동 동작 그림) */}
           <FadeUp delay={120}>
             <div className="ld-mx-mockup" style={{display:'flex',justifyContent:'center'}}>
               <div className="ld-floaty" style={{width:'278px',background:'#fff',borderRadius:'32px',
@@ -1146,29 +1174,17 @@ export default function Landing() {
                   </div>
 
                   <div style={{padding:'12px'}}>
-                    {/* 근육 다이어그램 (앞/뒤 인체 SVG, 어깨 강조) */}
-                    <div style={{display:'flex',justifyContent:'center',gap:'18px',
-                      background:'#f8fafc',borderRadius:'10px',padding:'12px 0',marginBottom:'6px'}}>
-                      {['앞면','뒷면'].map((label)=>(
-                        <div key={label} style={{textAlign:'center'}}>
-                          <svg width="44" height="92" viewBox="0 0 80 180">
-                            <circle cx="40" cy="13" r="11" fill="#d1d5db"/>
-                            <rect x="35" y="23" width="10" height="8" rx="2" fill="#d1d5db"/>
-                            <ellipse cx="21" cy="39" rx="9" ry="8" fill="#8b5cf6"/>
-                            <ellipse cx="59" cy="39" rx="9" ry="8" fill="#8b5cf6"/>
-                            <path d="M30 33 Q40 38 50 33 L52 66 Q40 70 28 66 Z" fill="#e5e7eb"/>
-                            <rect x="29" y="66" width="22" height="28" rx="3" fill="#e5e7eb"/>
-                            <ellipse cx="32" cy="122" rx="11" ry="20" fill="#e5e7eb"/>
-                            <ellipse cx="48" cy="122" rx="11" ry="20" fill="#e5e7eb"/>
-                          </svg>
-                          <div style={{fontSize:'7px',color:'#94a3b8',marginTop:'1px'}}>{label}</div>
-                        </div>
-                      ))}
-                    </div>
-                    <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'5px',
-                      fontSize:'8px',color:'#64748b',marginBottom:'11px'}}>
-                      <span style={{width:'8px',height:'8px',borderRadius:'50%',background:'#8b5cf6',display:'inline-block'}}/>
-                      어깨
+                    {/* 운동 동작 그림 (회원 앱 개인운동 일지와 같은 그림) */}
+                    <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'11px'}}>
+                      <div style={{width:'84px',height:'84px',borderRadius:'12px',background:'#fff',
+                        border:'1px solid rgba(200,241,53,0.6)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+                        <img src="/exercises/squat.svg" alt="스쿼트 동작 그림" loading="lazy"
+                          style={{width:'86%',height:'86%',objectFit:'contain'}} />
+                      </div>
+                      <div style={{minWidth:0}}>
+                        <div style={{fontSize:'11px',fontWeight:800,color:'#0f172a'}}>스쿼트</div>
+                        <div style={{fontSize:'8px',color:'#64748b',marginTop:'2px'}}>하체 · 3세트 · 볼륨 1,200kg</div>
+                      </div>
                     </div>
 
                     {/* 세트 표 */}
@@ -1181,9 +1197,9 @@ export default function Landing() {
                       {[1,2,3].map(n=>(
                         <Fragment key={n}>
                           <span style={{fontWeight:700,color:'#475569'}}>{n}</span>
-                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>1.5</span>
-                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>25</span>
-                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>60</span>
+                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>40</span>
+                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>10</span>
+                          <span style={{textAlign:'center',background:'#f8fafc',borderRadius:'4px',padding:'3px 0'}}>90</span>
                         </Fragment>
                       ))}
                     </div>
@@ -1205,7 +1221,7 @@ export default function Landing() {
           {/* 우: 텍스트 */}
           <div className="ld-mx-text">
             <FadeUp>
-              <div style={{fontSize:'11px',fontWeight:700,letterSpacing:'0.13em',color:'#0284c7',marginBottom:'12px'}}>MEMBER PORTAL</div>
+              <div style={{fontSize:'11px',fontWeight:700,letterSpacing:'0.13em',color:'#0284c7',marginBottom:'12px'}}>MEMBER APP</div>
               <h2 style={{fontSize:'clamp(24px,4vw,34px)',fontWeight:800,color:'#0f172a',letterSpacing:'-1px',margin:'0 0 12px',lineHeight:1.25}}>
                 회원이 직접 기록하고<br/>확인하는 공간
               </h2>
@@ -1218,7 +1234,9 @@ export default function Landing() {
               {(HIDE_PURCHASE ? appMemberFeatures(memberFeatures) : memberFeatures).map((f,i) => (
                 <FadeUp key={i} delay={i * 90}>
                   <div style={{display:'flex',gap:'12px',alignItems:'flex-start'}}>
-                    <span style={{fontSize:'20px',flexShrink:0}}>{f.icon}</span>
+                    <span style={{width:'34px',height:'34px',borderRadius:'10px',background:'#ECFCCB',color:'#111827',flexShrink:0,
+                      display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,
+                      fontSize: /\p{Extended_Pictographic}/u.test(f.icon || '') ? '18px' : '11px'}}>{f.icon}</span>
                     <div>
                       <div style={{fontSize:'14px',fontWeight:700,color:'#0f172a',marginBottom:'3px',letterSpacing:'-0.3px'}}>{f.title}</div>
                       <div style={{fontSize:'12.5px',color:'#64748b',lineHeight:1.6}}>{f.desc}</div>
@@ -1427,9 +1445,9 @@ export default function Landing() {
                   textAlign:'center',textDecoration:'none',color:'#0f172a',display:'block',
                   boxShadow:'0 4px 20px rgba(15,23,42,0.07)',height:'100%',boxSizing:'border-box'}}>
                   <div style={{fontSize:'36px',marginBottom:'14px'}}>🏃</div>
-                  <div style={{fontSize:'17px',fontWeight:800,marginBottom:'8px',letterSpacing:'-0.5px'}}>회원 포털</div>
+                  <div style={{fontSize:'17px',fontWeight:800,marginBottom:'8px',letterSpacing:'-0.5px'}}>회원 앱</div>
                   <div style={{fontSize:'12px',color:'#64748b',lineHeight:1.7,marginBottom:'18px'}}>
-                    수업일지 · 체중관리<br/>개인운동 · 커뮤니티
+                    수업일지 · 체중 · 체성분<br/>수업 신청 · 개인운동
                   </div>
                   <div style={{display:'inline-block',fontSize:'13px',color:'#0284c7',fontWeight:700,
                     background:'#f0f9ff',padding:'7px 16px',borderRadius:'8px',
@@ -1445,9 +1463,9 @@ export default function Landing() {
                   boxShadow:'0 8px 32px rgba(0,0,0,0.3)',height:'100%',boxSizing:'border-box',
                   cursor:'not-allowed',filter:'grayscale(0.4)'}}>
                   <div style={{fontSize:'36px',marginBottom:'14px',opacity:0.4}}>🏃</div>
-                  <div style={{fontSize:'17px',fontWeight:800,marginBottom:'8px',letterSpacing:'-0.5px'}}>회원 포털</div>
+                  <div style={{fontSize:'17px',fontWeight:800,marginBottom:'8px',letterSpacing:'-0.5px'}}>회원 앱</div>
                   <div style={{fontSize:'12px',color:'#94a3b8',lineHeight:1.7,marginBottom:'18px'}}>
-                    수업일지 · 체중관리<br/>개인운동 · 커뮤니티
+                    수업일지 · 체중 · 체성분<br/>수업 신청 · 개인운동
                   </div>
                   <div style={{display:'inline-block',fontSize:'12px',fontWeight:700,
                     background:'#f1f5f9',color:'#94a3b8',padding:'7px 16px',borderRadius:'8px',
@@ -1630,7 +1648,6 @@ export default function Landing() {
           이루스케일즈 · 대표 윤준현<br/>
           문의 <a href="https://pf.kakao.com/_ZGTKX" target="_blank" rel="noopener noreferrer" style={{color:'#64748b',textDecoration:'none',fontWeight:600}}>카카오톡 @ownapp</a>
         </div>
-        <div style={{fontSize:'11px',color:'#1e293b',fontVariantNumeric:'tabular-nums'}}>v2.0 · 오운</div>
       </footer>
       </div>
     </div>
