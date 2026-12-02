@@ -4,7 +4,7 @@ import { BookingSettings, RequestInbox } from '../components/ScheduleRequests'
 import Icon from '../components/Icon'
 import { compressImage as sharedCompressImage } from '@trainer-log/shared/lib/imageCompress'
 import { compressVideo } from '../lib/videoCompress'
-import { periodLabel, calcEnd, lastEnd, defaultStart, addDays, shortDate } from '../lib/passPeriod'
+import { periodLabel, calcEnd, lastEnd, defaultStart, addDays, shortDate, todayYmd } from '../lib/passPeriod'
 import { cleanupMemberStorage, removeStorageOnError, cleanupOldSessionMedia } from '@trainer-log/shared/lib/storageCleanup'
 import { supabase, GEMINI_MODEL } from '@trainer-log/shared/lib/supabase'
 import { signInWithProvider, isNativeApp, signInWithApple as appleSignIn, getStashedAppleName, clearStashedAppleName, isAppleAuthUser } from '../lib/nativeAuth'
@@ -110,7 +110,18 @@ function RevenuePaymentList({ trainerId, members, refreshKey }) {
     supabase.from('payments').select('*').eq('trainer_id', trainerId).is('gym_product_id', null).order('paid_at', { ascending: false }).limit(RV_PAY_LIMIT)
       .then(({ data, error }) => {
         if (error) console.warn('[RevenuePaymentList] payments 조회 실패:', error.message)
-        setList(data || [])
+        // 106: 환불한 결제는 환불한 달에 마이너스 줄로 하나 더 (원래 결제 달은 그대로)
+        const rows = []
+        for (const p of data || []) {
+          rows.push(p)
+          if (p.status === 'refunded' && p.refund_amount > 0 && p.refunded_at) {
+            rows.push({ ...p, id: p.id + '-refund', paid_at: p.refunded_at + 'T12:00:00', amount: -p.refund_amount,
+              product_name: '환불 · ' + p.product_name, session_count: 0, tax_included: false,
+              memo: p.refund_sessions ? `${p.refund_sessions}회 환불` : null })
+          }
+        }
+        rows.sort((a, b) => new Date(b.paid_at) - new Date(a.paid_at))
+        setList(rows)
         setLoading(false)
       })
       // P0 fix: 그 동안 .catch() 누락으로 네트워크 에러 시 setLoading(false) 안 되어 UI 영구 "불러오는 중..." 고착
@@ -671,7 +682,7 @@ function SettlementBreakdown({ trainerId, showToast, members = [] }) {
       const start = `${year}-${pad(month)}-01`
       const end   = month === 12 ? `${year+1}-01-01` : `${year}-${pad(month+1)}-01`
 
-      const [snapRes, settleRes, trainerRes, paymentsRes] = await Promise.all([
+      const [snapRes, settleRes, trainerRes, paymentsRes, refundsRes] = await Promise.all([
         supabase.rpc('get_snapshot_preview', { p_trainer_id: trainerId, p_year: year, p_month: month }),
         supabase.from('settlements').select('*')
           .eq('trainer_id', trainerId).eq('period_year', year).eq('period_month', month)
@@ -679,6 +690,9 @@ function SettlementBreakdown({ trainerId, showToast, members = [] }) {
         supabase.from('trainers').select('*, trainer_ranks(*)').eq('id', trainerId).maybeSingle(),
         supabase.from('payments').select('member_id, amount')
           .eq('trainer_id', trainerId).is('gym_product_id', null).gte('paid_at', start).lt('paid_at', end),
+        supabase.from('payments').select('member_id, refund_amount')
+          .eq('trainer_id', trainerId).is('gym_product_id', null).eq('status', 'refunded')
+          .gte('refunded_at', start).lt('refunded_at', end),
       ])
 
       setSnap(snapRes.data || [])
@@ -690,6 +704,9 @@ function SettlementBreakdown({ trainerId, showToast, members = [] }) {
       const pmap = {}
       for (const p of paymentsRes.data || []) {
         if (p.member_id) pmap[p.member_id] = (pmap[p.member_id] || 0) + p.amount
+      }
+      for (const r of refundsRes.data || []) {   // 106: 환불은 환불한 달에서 뺀다
+        if (r.member_id) pmap[r.member_id] = (pmap[r.member_id] || 0) - (r.refund_amount || 0)
       }
       setMemberPayments(pmap)
 
@@ -1371,6 +1388,8 @@ export default function TrainerApp() {
   const [productForm, setProductForm] = useState({name:'',count:'',priceEx:'',priceIn:''})
   const [paymentForm, setPaymentForm] = useState({productId:'',memo:'',customAmount:'',taxIncluded:false,paymentMethod:'card',paymentMethodMemo:''})
   const [cancelPaymentTarget, setCancelPaymentTarget] = useState(null) // 취소 확인 대상 payment
+  const [refundTarget, setRefundTarget] = useState(null)   // 106: 환불할 payment
+  const [refundForm, setRefundForm] = useState({ date: '', sessions: '', amount: '', penalty: false })
 
   // Personal Workout Log
   const MUSCLE_GROUPS = ['가슴','등','어깨','이두','삼두','하체','코어','유산소','전신']
@@ -2277,7 +2296,14 @@ export default function TrainerApp() {
         .is('gym_product_id', null)
         .gte('paid_at', start)
         .lt('paid_at', end)
-      const total = (data||[]).reduce((s,p) => s+(p.amount||0), 0)
+      // 106: 이번 달에 환불한 금액은 뺀다 (환불한 달 기준)
+      const pad2 = n => String(n).padStart(2, '0')
+      const { data: refunds } = await supabase.from('payments')
+        .select('refund_amount')
+        .eq('trainer_id', trainer.id).is('gym_product_id', null).eq('status', 'refunded')
+        .gte('refunded_at', `${y}-${pad2(m)}-01`)
+        .lt('refunded_at', m === 12 ? `${y + 1}-01-01` : `${y}-${pad2(m + 1)}-01`)
+      const total = (data||[]).reduce((s,p) => s+(p.amount||0), 0) - (refunds||[]).reduce((s,r) => s+(r.refund_amount||0), 0)
       setPayMonthData({ total, count: (data||[]).length })
     } catch(e) {
       setPayMonthData(null)
@@ -2314,7 +2340,7 @@ export default function TrainerApp() {
       try {
         const { data, error } = await supabase
           .from('payments')
-          .select('id, member_id, amount, paid_at, product_name')
+          .select('id, member_id, amount, paid_at, product_name, status, refund_amount')
           .in('member_id', memberIds)
           .is('gym_product_id', null)
           .order('paid_at', { ascending: false })
@@ -2323,7 +2349,7 @@ export default function TrainerApp() {
         const grouped = {}
         ;(data || []).forEach(p => {
           if (!grouped[p.member_id]) grouped[p.member_id] = { confirmed: 0, recentPays: [] }
-          grouped[p.member_id].confirmed += (p.amount || 0)
+          grouped[p.member_id].confirmed += (p.amount || 0) - (p.status === 'refunded' ? (p.refund_amount || 0) : 0)
           if (grouped[p.member_id].recentPays.length < 3) grouped[p.member_id].recentPays.push(p)
         })
         memberIds.forEach(id => { if (!grouped[id]) grouped[id] = { confirmed: 0, recentPays: [] } })
@@ -2453,6 +2479,47 @@ export default function TrainerApp() {
     } catch(e) {
       console.error('상품 등록 오류:', e)
       showToast('오류: ' + (e?.message || '상품 등록 실패'))
+    } finally {
+      setPaymentBusy(false)
+    }
+  }
+
+  // 106: 환불 — 쓴 만큼은 남기고 나머지만. 결제 기록은 남기고(환불됨), 남은 수업 · 기간 · 뒤 수강권 · 정산을 서버에서 한 번에
+  function refundUnit(p) { return p.session_count > 0 ? Math.round((p.amount || 0) / p.session_count) : 0 }
+  function refundSuggest(p, sessions, penalty) {
+    return Math.max(0, refundUnit(p) * sessions - (penalty ? Math.round((p.amount || 0) * 0.1) : 0))
+  }
+  function openRefund(p) {
+    const remain = Math.max(0, (currentMember?.total_sessions || 0) - (currentMember?.done_sessions || 0))
+    const sessions = Math.min(remain, p.session_count || 0)
+    setRefundForm({ date: todayYmd(), sessions: String(sessions), amount: String(refundSuggest(p, sessions, false)), penalty: false })
+    setRefundTarget(p)
+  }
+  async function submitRefund() {
+    if (paymentBusy || !refundTarget) return
+    const f = refundForm
+    const sessions = parseInt(f.sessions) || 0
+    const amount = parseInt(String(f.amount).replace(/[^0-9]/g, '')) || 0
+    if (!f.date) { showToast('환불일을 선택해주세요'); return }
+    setPaymentBusy(true)
+    try {
+      const { error } = await supabase.rpc('trainer_refund_payment', {
+        p_payment_id: refundTarget.id, p_refund_date: f.date, p_sessions: sessions, p_amount: amount,
+      })
+      if (error) {
+        const msg = error.message || ''
+        throw new Error(/SESSIONS_EXCEED/.test(msg) ? '남은 수업보다 많이 환불할 수 없어요'
+          : /INVALID_SESSIONS/.test(msg) ? '환불 횟수는 이 결제의 횟수 이하로 입력해주세요'
+          : /INVALID_AMOUNT/.test(msg) ? '환불 금액은 결제 금액 이하로 입력해주세요'
+          : /ALREADY_REFUNDED/.test(msg) ? '이미 환불한 결제예요' : msg)
+      }
+      setRefundTarget(null)
+      await loadMembers(); await loadPayments(currentMemberId)
+      setRevenueRefreshKey(k => k + 1)
+      loadMonthPayments(payMonthStr)
+      showToast(`환불 처리했어요 (${amount.toLocaleString()}원)`)
+    } catch (e) {
+      showToast('오류: ' + e.message)
     } finally {
       setPaymentBusy(false)
     }
@@ -6238,6 +6305,58 @@ export default function TrainerApp() {
       {/* 팝업은 열려 있을 때만 그린다 ({열림 && <Modal …>}). 공용 Modal 은 닫혀 있어도 내용을 그려 두고 숨기기만 해서,
           팝업 17개가 글자 하나 칠 때마다 전부 다시 계산돼 앱이 무거웠다(입력 한 글자 60~80ms → 7ms). */}
       {/* PAYMENT CANCEL CONFIRM MODAL — 결제 관리 모달 위에 떠야 하므로 zIndex 강제 */}
+      {!!refundTarget && (() => {
+        const p = refundTarget
+        const f = refundForm
+        const sessions = parseInt(f.sessions) || 0
+        const amount = parseInt(String(f.amount).replace(/[^0-9]/g, '')) || 0
+        const remain = Math.max(0, (currentMember?.total_sessions || 0) - (currentMember?.done_sessions || 0))
+        const next = (payments || []).filter(x => x.id !== p.id && x.start_date && p.end_date && x.start_date > p.end_date && (x.status || 'active') === 'active')
+          .sort((a, b) => a.start_date.localeCompare(b.start_date))[0]
+        const newEnd = p.start_date && p.end_date && f.date ? (f.date < p.start_date ? null : (f.date < p.end_date ? f.date : p.end_date)) : null
+        const setSessions = v => { const n = Math.max(0, parseInt(v) || 0); setRefundForm({ ...f, sessions: v, amount: String(refundSuggest(p, n, f.penalty)) }) }
+        const row = (l, v) => <><span style={{color:'#4B5563'}}>{l}</span><span style={{fontWeight:700}}>{v}</span></>
+        return (
+          <Modal sheet open onClose={()=>setRefundTarget(null)} title={`환불 — ${p.product_name}`} zIndex={2000}>
+            <div style={{fontSize:'13px',color:'#4B5563',marginTop:'-6px',marginBottom:'14px'}}>
+              {shortDate(String(p.paid_at).slice(0,10))} 결제 {(p.amount||0).toLocaleString()}원 · {p.session_count}회 · 회당 {refundUnit(p).toLocaleString()}원
+            </div>
+            <div className="form-group"><label>환불일</label>
+              <input type="date" value={f.date} onChange={e=>setRefundForm({...f,date:e.target.value})} />
+            </div>
+            <div className="two-col">
+              <div className="form-group"><label>환불할 수업 (회)</label>
+                <input type="number" min="0" max={p.session_count} value={f.sessions} onChange={e=>setSessions(e.target.value)} />
+              </div>
+              <div className="form-group"><label>환불 금액 (원)</label>
+                <input type="number" min="0" max={p.amount} value={f.amount} onChange={e=>setRefundForm({...f,amount:e.target.value})} style={{fontWeight:800}} />
+              </div>
+            </div>
+            <div style={{fontSize:'12px',color:'#4B5563',marginTop:'-6px',marginBottom:'10px',lineHeight:1.5}}>
+              {sessions}회 × 회당 {refundUnit(p).toLocaleString()}원{f.penalty ? ' − 위약금 10%' : ''}으로 계산했어요. 금액은 바꿀 수 있어요.
+            </div>
+            <label style={{display:'flex',alignItems:'center',gap:'10px',fontSize:'14px',color:'#374151',minHeight:'44px',marginBottom:'10px',cursor:'pointer'}}>
+              <input type="checkbox" checked={f.penalty} onChange={e=>setRefundForm({...f,penalty:e.target.checked,amount:String(refundSuggest(p, sessions, e.target.checked))})} style={{width:'20px',height:'20px',margin:0}} />
+              위약금 10% 빼고 환불 (−{Math.round((p.amount||0)*0.1).toLocaleString()}원)
+            </label>
+            <div style={{background:'#F7F8F4',borderRadius:'14px',padding:'14px',marginBottom:'14px'}}>
+              <div style={{fontSize:'13px',fontWeight:800,color:'#374151',marginBottom:'8px'}}>환불하면 이렇게 바뀌어요</div>
+              <div style={{display:'grid',gridTemplateColumns:'auto minmax(0,1fr)',gap:'6px 14px',fontSize:'13px'}}>
+                {row('남은 수업', `${remain}회 → ${Math.max(0, remain - sessions)}회`)}
+                {newEnd && newEnd !== p.end_date && row('만료일', `${shortDate(p.end_date)} → ${shortDate(newEnd)}`)}
+                {next && newEnd && row('다음 수강권', `${next.product_name}이 ${shortDate(addDays(newEnd, 1))}부터 시작`)}
+                {row('매출', f.date ? `${parseInt(f.date.slice(5,7))}월 매출에서 ${amount.toLocaleString()}원 빠짐` : '-')}
+              </div>
+            </div>
+            <button className="btn" disabled={paymentBusy} onClick={submitRefund}
+              style={{width:'100%',height:'52px',borderRadius:'14px',background:'#111827',color:'#fff',fontSize:'15px',fontWeight:800,opacity:paymentBusy?0.55:1}}>
+              {paymentBusy ? '처리 중…' : `${amount.toLocaleString()}원 환불 처리`}
+            </button>
+            <div style={{fontSize:'12px',color:'#4B5563',textAlign:'center',marginTop:'8px'}}>돈을 실제로 돌려주는 건 직접 해 주세요. 앱에는 기록만 남아요.</div>
+          </Modal>
+        )
+      })()}
+
       {!!cancelPaymentTarget && <Modal open={!!cancelPaymentTarget} onClose={()=>setCancelPaymentTarget(null)} title="결제 취소 확인" maxWidth="320px" zIndex={2000}>
         <div style={{textAlign:'center',padding:'8px 0 20px'}}>
           <div style={{display:'flex',justifyContent:'center',marginBottom:'12px',color:'#B91C1C'}}><Icon name="alert" size={32} strokeWidth={1.8} /></div>
@@ -6422,8 +6541,18 @@ export default function TrainerApp() {
                       </div>
                     </div>
                     <div style={{textAlign:'right',flexShrink:0}}>
-                      <div style={{fontSize:'14px',fontWeight:700,color:'var(--accent-text)',fontVariantNumeric:'tabular-nums'}}>{p.amount.toLocaleString()}원</div>
-                      <button style={{fontSize:'10px',color:'var(--danger)',background:'none',border:'none',cursor:'pointer',padding:0}} onClick={e=>{e.stopPropagation();setCancelPaymentTarget(p)}}>취소</button>
+                      <div style={{fontSize:'14px',fontWeight:700,color: p.status === 'refunded' ? 'var(--text-muted)' : 'var(--accent-text)',fontVariantNumeric:'tabular-nums'}}>{p.amount.toLocaleString()}원</div>
+                      {p.status === 'refunded' ? (
+                        <div style={{fontSize:'11px',fontWeight:700,color:'#991B1B',marginTop:'2px'}}>
+                          환불 {(p.refund_amount||0).toLocaleString()}원 · {p.refund_sessions||0}회
+                          {p.refunded_at && <div style={{fontWeight:500,color:'var(--text-muted)'}}>{shortDate(p.refunded_at)} 환불</div>}
+                        </div>
+                      ) : (
+                        <div style={{display:'flex',gap:'10px',justifyContent:'flex-end',marginTop:'2px'}}>
+                          <button style={{fontSize:'12px',fontWeight:700,color:'#111827',background:'none',border:'none',cursor:'pointer',padding:'6px 0'}} onClick={e=>{e.stopPropagation();openRefund(p)}}>환불</button>
+                          <button style={{fontSize:'12px',color:'var(--danger)',background:'none',border:'none',cursor:'pointer',padding:'6px 0'}} onClick={e=>{e.stopPropagation();setCancelPaymentTarget(p)}}>등록 취소</button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -6431,7 +6560,7 @@ export default function TrainerApp() {
             }
             {payments.length > 0 && (
               <div style={{textAlign:'right',paddingTop:'8px',borderTop:'1px solid var(--border)',fontSize:'12px',color:'var(--text-muted)'}}>
-                총 결제: <span style={{color:'var(--accent-text)',fontWeight:700}}>{payments.reduce((s,p)=>s+p.amount,0).toLocaleString()}원</span>
+                총 결제: <span style={{color:'var(--accent-text)',fontWeight:700}}>{payments.reduce((s,p)=>s+p.amount-(p.status==='refunded'?(p.refund_amount||0):0),0).toLocaleString()}원</span>
               </div>
             )}
           </div>
