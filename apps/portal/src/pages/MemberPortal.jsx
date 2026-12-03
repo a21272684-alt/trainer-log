@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 import { Chart, registerables } from 'chart.js'
 import { callGeminiMultipart, buildFoodVisionParts, parseFoodVisionResult } from '@trainer-log/shared/lib/ai_templates'
 import { compressImage } from '@trainer-log/shared/lib/imageCompress'
-import { removeStorageOnError } from '@trainer-log/shared/lib/storageCleanup'
+import { removeStorageOnError, extractStoragePath } from '@trainer-log/shared/lib/storageCleanup'
 // dev 전용 — 회원 변화 공유(비포애프터) (배포엔 미노출, import.meta.env.DEV 게이팅)
 import TransformationsShare from './member/TransformationsShare'
 import ShareCardSheet from '../components/ShareCardSheet'
@@ -730,9 +730,14 @@ export default function MemberPortal() {
     }
   }
 
-  async function removeFoodItem(id) {
-    const { error } = await supabase.from('diet_logs').delete().eq('id', id)
-    if (!error) { await loadDietLogs(dietDate); showToast('삭제됐어요') }
+  async function removeFoodItem(item) {
+    const { error } = await supabase.from('diet_logs').delete().eq('id', item.id)
+    if (!error) {
+      // 기록과 함께 저장소의 사진 파일도 지움 (실패해도 기록 삭제는 유지)
+      const photoPath = extractStoragePath(item.photo_url, 'diet-photos')
+      if (photoPath) await removeStorageOnError(supabase, 'diet-photos', photoPath)
+      await loadDietLogs(dietDate); showToast('삭제됐어요')
+    }
     else showToast('오류: ' + error.message)
   }
 
@@ -2224,7 +2229,7 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
                           )}
                         </div>
                         <button
-                          onClick={() => removeFoodItem(item.id)}
+                          onClick={() => removeFoodItem(item)}
                           style={{background:'none',border:'none',color:'#ccc',fontSize:'16px',cursor:'pointer',padding:'0 2px',flexShrink:0}}
                         >×</button>
                       </div>
