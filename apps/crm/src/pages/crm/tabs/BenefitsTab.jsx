@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import CrmIcon from '../components/CrmIcon'
 import TopbarActions from '../components/TopbarActions'
 import { supabase } from '@trainer-log/shared/lib/supabase'
+import { loadRiskMap } from '../lib/riskScores'
 import Modal from '../components/CrmModal'
 import { useToast } from '../components/CrmToast'
 import { todayStr } from '../lib/ticketDateCalc'
@@ -179,8 +180,7 @@ function IssueDialog({ open, gymId, coupon, members, onClose, onIssued }) {
       const m = {}; (data || []).forEach(r => { m[r.member_id] = r }); setStats(m)
     })
     if (members.length) {
-      supabase.from('member_risk_scores').select('member_id, risk_score').in('member_id', members.map(m => m.id))
-        .then(({ data }) => { const m = {}; (data || []).forEach(r => { m[r.member_id] = r }); setRisk(m) })
+      loadRiskMap(members).then(setRisk)
     }
   }, [open, mode]) // eslint-disable-line react-hooks/exhaustive-deps
 

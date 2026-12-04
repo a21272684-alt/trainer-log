@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '@trainer-log/shared/lib/supabase'
+import { loadRiskMap } from '../lib/riskScores'
 import { useToast } from '../components/CrmToast'
 import Modal from '../components/CrmModal'
 import CrmIcon from '../components/CrmIcon'
@@ -97,11 +98,7 @@ export default function MembersTab({ members: membersProp, trainers, gymId, curr
 
   async function loadRiskScores() {
     if (!localMembers.length) return
-    const { data } = await supabase.from('member_risk_scores').select('*')
-      .in('member_id', localMembers.map(m => m.id))
-    const map = {}
-    ;(data || []).forEach(r => { map[r.member_id] = r })
-    setRiskMap(map)
+    setRiskMap(await loadRiskMap(localMembers))
   }
 
   async function loadSegments() {

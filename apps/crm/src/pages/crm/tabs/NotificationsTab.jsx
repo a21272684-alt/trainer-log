@@ -3,6 +3,7 @@ import { supabase } from '@trainer-log/shared/lib/supabase'
 import CrmIcon from '../components/CrmIcon'
 import TopbarActions from '../components/TopbarActions'
 import { passSummary, fmtDot, LONG_ABSENT_DAYS, EXPIRING_DAYS, EXPIRING_SESSIONS } from '../lib/memberFilters'
+import { loadRiskMap } from '../lib/riskScores'
 
 // ── 알림 발송 ───────────────────────────────────────────────────
 // 챙겨야 할 회원을 골라 회원 앱으로 보낼 안내를 만든다.
@@ -45,16 +46,14 @@ export default function NotificationsTab({ gymId, gymName, members, trainers }) 
     Promise.all([
       supabase.rpc('crm_member_stats', { p_gym_id: gymId }),
       supabase.rpc('crm_long_absent', { p_gym_id: gymId, p_days: LONG_ABSENT_DAYS }),
-      members.length
-        ? supabase.from('member_risk_scores').select('member_id, risk_level, risk_score').in('member_id', members.map(m => m.id))
-        : Promise.resolve({ data: [] }),
+      loadRiskMap(members),
     ]).then(([s, a, r]) => {
       if (!alive) return
       if (s.error) console.error('[crm_member_stats]', s.error)
       if (a.error) console.error('[crm_long_absent]', a.error)
       setStatsMap(Object.fromEntries((s.data || []).map(x => [x.member_id, x])))
       setAbsentMap(Object.fromEntries((a.data || []).map(x => [x.member_id, x])))
-      setRiskMap(Object.fromEntries((r.data || []).map(x => [x.member_id, x])))
+      setRiskMap(r || {})
     })
     return () => { alive = false }
   }, [gymId, members])
