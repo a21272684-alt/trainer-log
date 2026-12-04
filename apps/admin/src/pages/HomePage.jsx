@@ -13,10 +13,12 @@ const fmtTime = (iso) => {
 
 export default function HomePage({ onNavigate, onOpenTrainer, refreshKey, showToast }) {
   const [data, setData] = useState(null)
+  const [ai, setAi] = useState(null) // AI 사용 점검 (admin_ai_usage_watch, 113)
 
   useEffect(() => {
     adminRpc('admin_home_overview').then(setData)
       .catch(e => showToast('홈 요약을 불러오지 못했어요: ' + e.message, 'error'))
+    adminRpc('admin_ai_usage_watch').then(setAi).catch(() => setAi({ error: true }))
   }, [refreshKey])
 
   if (!data) return <div className="adm-page"><EmptyState title="불러오는 중…" /></div>
@@ -144,6 +146,62 @@ export default function HomePage({ onNavigate, onOpenTrainer, refreshKey, showTo
             </div>
           )}
       </section>
+
+      <AiUsageCard ai={ai} onOpenTrainer={onOpenTrainer} />
     </div>
+  )
+}
+
+// AI 사용 점검 — 최근 7일 많이 쓴 계정 · 제한에 걸린 계정 · 가입 직후 무료 횟수 소진 계정
+// 하루 최고 50번 이상이거나 제한에 걸린 기록이 있으면 '확인' 표시 (사람 속도로는 드묾)
+function AiUsageCard({ ai, onOpenTrainer }) {
+  if (!ai) return null
+  if (ai.error) return (
+    <section className="adm-card">
+      <div className="adm-card-head"><h2>AI 사용 점검 · 최근 7일</h2></div>
+      <EmptyState title="AI 사용 기록을 불러오지 못했어요" />
+    </section>
+  )
+  const top = ai.top || []
+  const fresh = ai.new_quota_out || []
+  const suspicious = (u) => (u.day_max || 0) >= 50 || (u.limit_hits || 0) > 0
+  return (
+    <section className="adm-card">
+      <div className="adm-card-head">
+        <h2>AI 사용 점검 · 최근 7일</h2>
+        <span className="adm-list-sub">오늘 {ai.calls_today ?? 0} · 7일 {ai.calls_7d ?? 0} · 제한 걸림 {ai.limit_hits_7d ?? 0}</span>
+      </div>
+      {top.length === 0
+        ? <EmptyState title="최근 7일 AI 사용 기록이 없어요" />
+        : (
+          <div className="adm-list">
+            {top.map((u, i) => (
+              <button key={i} type="button" className="adm-list-row adm-list-btn" onClick={() => u.trainer_id && onOpenTrainer(u.trainer_id)}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="adm-list-title">{u.name || '(이름 없음)'} {u.caller === 'member' ? '회원' : '트레이너'}</span>
+                  <span className="adm-list-sub">{planLabel(u.tier)} · 하루 최고 {u.day_max || 0}번 · 거절 {u.rejected || 0}{u.failed ? ` · 실패 ${u.failed}` : ''}</span>
+                </span>
+                {suspicious(u) && <Badge tone="amber">확인</Badge>}
+                <span className="adm-num">{u.calls}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      {fresh.length > 0 && (
+        <>
+          <p className="adm-list-sub" style={{ margin: '14px 0 6px' }}>가입 14일 안에 무료 AI 횟수를 다 쓴 계정 — 같은 사람이 계정을 여러 개 만드는지 확인</p>
+          <div className="adm-list">
+            {fresh.map(t => (
+              <button key={t.trainer_id} type="button" className="adm-list-row adm-list-btn" onClick={() => onOpenTrainer(t.trainer_id)}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="adm-list-title">{t.name}</span>
+                  <span className="adm-list-sub">가입 {fmtShort(t.created_at)} · {t.used}/{t.quota}회 사용</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   )
 }
