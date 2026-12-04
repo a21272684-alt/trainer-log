@@ -509,8 +509,7 @@ export default function MemberDetailPanel({ member, stat, trainer, gymId, curren
                     <div className="mp-risk-level">{lvl.label}</div>
                   </div>
                   {[['출석 위험도', riskData.attend_score, 40],
-                    ['건강 기록 중단', riskData.health_score, 30],
-                    ['수업 평점 저하', riskData.rating_score, 30]].map(([label, score, max]) => score !== undefined && (
+                    ['건강 기록 중단', riskData.health_score, 30]].map(([label, score, max]) => score !== undefined && (
                     <div key={label} className="mp-risk-row">
                       <div><span>{label}</span><b style={mono}>{score} / {max}</b></div>
                       <div className="mp-risk-track"><div style={{ width: `${Math.round(score / max * 100)}%` }} /></div>

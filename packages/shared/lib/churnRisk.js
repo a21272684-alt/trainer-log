@@ -2,10 +2,10 @@
  * churnRisk.js
  * 회원 이탈 징후 분석 — 클라이언트 사이드 Risk Score 계산 모듈
  *
- * 3가지 신호를 종합하여 0~100점의 위험 점수 산출:
+ * 2가지 신호를 합산(최대 70점)해 0~100점으로 환산한 위험 점수:
  *   A. 출석 위험도   (0~40점): 최근 2주 출석 하락 + 마지막 출석 경과일
  *   B. 건강기록 중단 (0~30점): 체중·수면 기록 중단 및 수면 품질 저하
- *   C. 수업 평점 저하 (0~30점): 최근 3회 vs 이전 3회 session_rating 비교
+ *   (수업 평점 항목은 2026-12-04 회원 앱 평점 기능과 함께 제거)
  *
  * 위험 등급:
  *    0~29 : safe     🟢 안전
@@ -40,13 +40,12 @@ export function getRiskLevel(score) {
  * 회원 이탈 위험 점수 계산 (순수 함수 — DB 없이 동작)
  *
  * @param {Object} member     - members row
- * @param {Array}  logs       - logs rows (session_rating 포함)
+ * @param {Array}  logs       - logs rows
  * @param {Array}  health     - health_records rows
  * @param {Array}  attendance - attendance rows
  * @returns {{
  *   attendScore: number,   // 0~40
  *   healthScore: number,   // 0~30
- *   ratingScore: number,   // 0~30
  *   riskScore: number,     // 0~100
  *   riskLevel: string,     // 'safe'|'watch'|'risk'|'critical'
  *   flags: string[],       // 위험 사유 목록
@@ -150,49 +149,12 @@ export function computeRiskScore(member, logs, health, attendance) {
 
   healthScore = Math.min(healthScore, 30)
 
-  // ──────────────────────────────────────────────────────────
-  // C. 수업 평점 저하 (0~30점)
-  // ──────────────────────────────────────────────────────────
-
-  const ratedLogs = [...logs]
-    .filter(l => l.session_rating != null)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-
-  const recent3 = ratedLogs.slice(0, 3).map(l => l.session_rating)
-  const prev3   = ratedLogs.slice(3, 6).map(l => l.session_rating)
-
-  const rRating = avg(recent3)
-  const pRating = avg(prev3)
-
-  let ratingScore = 0
-
-  if (rRating !== null) {
-    if (rRating <= 2) {
-      ratingScore += 20
-      flags.push(`수업 평점 매우 낮음 (${rRating.toFixed(1)}/5)`)
-    } else if (rRating <= 3) {
-      ratingScore += 10
-      flags.push(`수업 평점 저조 (${rRating.toFixed(1)}/5)`)
-    }
-
-    if (pRating !== null) {
-      const drop = pRating - rRating
-      if (drop >= 1.5) {
-        ratingScore += 10
-        flags.push(`수업 평점 급락 (${pRating.toFixed(1)}→${rRating.toFixed(1)})`)
-      } else if (drop >= 1.0) {
-        ratingScore += 5
-      }
-    }
-  }
-
-  ratingScore = Math.min(ratingScore, 30)
 
   // ──────────────────────────────────────────────────────────
   // 합산
   // ──────────────────────────────────────────────────────────
 
-  const riskScore = attendScore + healthScore + ratingScore
+  const riskScore = Math.round((attendScore + healthScore) * 100 / 70)  // 70점 만점 → 100점 환산
   const level     = riskScore >= 75 ? 'critical'
     : riskScore >= 50 ? 'risk'
     : riskScore >= 30 ? 'watch'
@@ -201,7 +163,6 @@ export function computeRiskScore(member, logs, health, attendance) {
   return {
     attendScore,
     healthScore,
-    ratingScore,
     riskScore,
     riskLevel: level,
     flags,
@@ -215,10 +176,6 @@ export function computeRiskScore(member, logs, health, attendance) {
       prevHealthCount: pH,
       recentSleepAvg: rSleep,
       prevSleepAvg: pSleep,
-      // 평점
-      recentRatingAvg: rRating,
-      prevRatingAvg: pRating,
-      ratedCount: ratedLogs.length,
     },
   }
 }

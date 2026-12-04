@@ -479,7 +479,6 @@ ${flags.length ? flags.map(f => `  · ${f}`).join('\n') : '  없음'}
 [세부 지표]
 - 최근 2주 출석: ${detail.recentAttend ?? '—'}회 (이전 ${detail.prevAttend ?? '—'}회)
 - 마지막 출석: ${detail.daysSinceLast != null ? `${detail.daysSinceLast}일 전` : '기록 없음'}
-- 최근 수업 평점: ${detail.recentRatingAvg != null ? fix(detail.recentRatingAvg) + '/5' : '미입력'}
 
 아래 3가지를 작성해주세요:
 

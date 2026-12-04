@@ -2073,7 +2073,7 @@ export default function TrainerApp() {
       const cutoffDate = sixtyDaysAgo.toISOString().split('T')[0]
       const memberIds = active.map(m => m.id)
       const [logsAll, healthAll, attendAll] = await Promise.all([
-        supabase.from('logs').select('id,member_id,created_at,session_rating,exercises_data')
+        supabase.from('logs').select('id,member_id,created_at,exercises_data')
           .eq('trainer_id', trainer.id).order('created_at', { ascending: false }).limit(500),
         supabase.from('health_records').select('id,member_id,record_date,morning_weight,sleep_level')
           .in('member_id', memberIds).gte('record_date', cutoffDate)
