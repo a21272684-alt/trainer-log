@@ -394,7 +394,6 @@ function RiskPanel({ member }) {
             <div style={{fontSize:'11px',color:'var(--text-dim)',marginBottom:'8px',fontWeight:600}}>세부 점수</div>
             <ScoreBar label="출석 위험도"   score={result.attendScore} max={40} color='#f97316' />
             <ScoreBar label="건강기록 중단" score={result.healthScore} max={30} color='#eab308' />
-            <ScoreBar label="수업 평점 저하" score={result.ratingScore} max={30} color='#a78bfa' />
           </div>
 
           {/* 진단 근거 */}
@@ -426,12 +425,6 @@ function RiskPanel({ member }) {
                 <><span>마지막 출석</span><span style={{...mono,color:'var(--text)'}}>{result.detail.daysSinceLast}일 전</span></>
               )}
               <span>최근 2주 건강기록</span><span style={{...mono,color:'var(--text)'}}>{result.detail.recentHealthCount}건</span>
-              {result.detail.recentRatingAvg !== null && (
-                <><span>최근 평점 평균</span><span style={{...mono,color:'var(--text)'}}>{result.detail.recentRatingAvg?.toFixed(1)}/5</span></>
-              )}
-              {result.detail.ratedCount > 0 && (
-                <><span>평점 기록 수</span><span style={{...mono,color:'var(--text)'}}>{result.detail.ratedCount}건</span></>
-              )}
             </div>
           </div>
 

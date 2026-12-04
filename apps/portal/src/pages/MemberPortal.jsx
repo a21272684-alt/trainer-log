@@ -31,7 +31,7 @@ import '../styles/member.css'
 Chart.register(...registerables)
 
 // 회원 앱 수업일지 목록이 읽는 열 (처음 불러오기 · 더 보기 · 일지 탭 진입 · 앱으로 돌아올 때 새로고침 공통)
-const MEMBER_LOG_COLS = 'id, created_at, read_at, session_number, content, media_urls, session_rating, exercises_data, session_id, workout_session:workout_sessions(exercises)'
+const MEMBER_LOG_COLS = 'id, created_at, read_at, session_number, content, media_urls, exercises_data, session_id, workout_session:workout_sessions(exercises)'
 
 const MUSCLE_GROUPS = ['가슴','등','어깨','이두','삼두','하체','코어','유산소','전신']
 const MUSCLE_COLOR = {'가슴':'#ef4444','등':'#3b82f6','어깨':'#8b5cf6','이두':'#f97316','삼두':'#06b6d4','하체':'#22c55e','코어':'#eab308','유산소':'#ec4899','전신':'#6b7280'}
@@ -114,8 +114,6 @@ export default function MemberPortal() {
   const [logsHasMore, setLogsHasMore] = useState(false)
   const [logsLoading, setLogsLoading] = useState(false)
   const [videoSpeeds, setVideoSpeeds] = useState({}) // logId → playbackRate
-  const [logRatings, setLogRatings]   = useState({}) // logId → 선택한 평점 (1~5, pending)
-  const [ratingSaving, setRatingSaving] = useState(null) // 저장 중인 logId
   const [healthRecords, setHealthRecords] = useState([])
   const [shareCard, setShareCard] = useState(null) // 수업일지 → 오운완 공유 카드 { base, fileName }
   const [dietRecords, setDietRecords] = useState([])
@@ -423,25 +421,6 @@ export default function MemberPortal() {
       vid.playbackRate = rate
     })
     setVideoSpeeds(prev => ({ ...prev, [logId]: rate }))
-  }
-
-  // 수업 평점 저장 (회원이 직접 입력)
-  async function saveLogRating(logId, rating) {
-    if (!rating || ratingSaving) return
-    setRatingSaving(logId)
-    try {
-      const { error } = await supabase.from('logs').update({ session_rating: rating }).eq('id', logId)
-      if (error) { showToast('평점 저장에 실패했어요'); return }
-      // memberLogs state에도 즉시 반영
-      setMemberLogs(prev => prev.map(l => l.id === logId ? { ...l, session_rating: rating } : l))
-      // pending 선택 초기화
-      setLogRatings(prev => { const n = { ...prev }; delete n[logId]; return n })
-      showToast('✓ 평점이 저장됐어요!')
-    } catch (e) {
-      showToast('오류: ' + e.message)
-    } finally {
-      setRatingSaving(null)
-    }
   }
 
   useEffect(() => {
@@ -1456,10 +1435,6 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
 
           {/* 헤더 카드 — 세션 현황 (잉크 카드 + 라임 강조). 출결 내역은 카드 안 링크로 */}
           {(() => {
-            const ratedLogs = memberLogs.filter(l => l.session_rating)
-            const avgRating = ratedLogs.length
-              ? (ratedLogs.reduce((s, l) => s + l.session_rating, 0) / ratedLogs.length).toFixed(1)
-              : null
             return (
           <div style={{background:'#111827',borderRadius:'24px',padding:'20px',marginBottom:'20px',color:'#fff',
             display:'flex',flexDirection:'column',gap:'16px'}}>
@@ -1467,17 +1442,16 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
               <div style={{fontSize:'21px',fontWeight:900,letterSpacing:'-0.5px'}}>{member.name} 회원님</div>
               <div style={{fontSize:'13px',color:'#9CA3AF',marginTop:'2px'}}>{member.lesson_purpose || '열심히 운동 중!'}</div>
             </div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(4, minmax(0, 1fr))'}}>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))'}}>
               {[
                 {num: member.done_sessions, label:'완료'},
                 {num: remain,               label:'남은 횟수', lime:true},
                 {num: pct+'%',              label:'진행률'},
-                {num: avgRating || '—',     label:'평균 평점', star: !!avgRating},
-              ].map(({num, label, lime, star}) => (
+              ].map(({num, label, lime}) => (
                 <div key={label}>
                   <div style={{display:'flex',alignItems:'center',gap:'3px',fontSize:'22px',fontWeight:900,lineHeight:1.1,
                     fontVariantNumeric:'tabular-nums',color: lime ? '#C8F135' : '#fff'}}>
-                    {star && <Icon name="star" size={15} color="#C8F135" fill="#C8F135" strokeWidth={1.5} />}{num}
+                    {num}
                   </div>
                   <div style={{fontSize:'12px',color:'#9CA3AF',marginTop:'3px'}}>{label}</div>
                 </div>
@@ -1605,11 +1579,6 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
                           fontSize:'11px', fontWeight:600, padding:'2px 7px',
                           borderRadius:'6px', background:'#F2F3EF', color:'#374151',
                         }}>{l.session_number}회차</span>
-                        {l.session_rating && (
-                          <span style={{fontSize:'11px',fontWeight:600,padding:'2px 7px',borderRadius:'6px',background:'#FEF3C7',color:'#D97706'}}>
-                            <Icon name="star" size={11} color="#D97706" fill="#D97706" strokeWidth={1.5} /> {l.session_rating}
-                          </span>
-                        )}
                         <span style={{fontSize:'11px',color:'#9CA3AF'}}>
                           {d.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}
                         </span>
@@ -1791,73 +1760,6 @@ ${(log.workout_session?.exercises || log.exercises_data) ? `<div class="section"
                       }}>오운완 공유하기</button>
                     </div>
 
-                    {/* ── 수업 평점 ── */}
-                    {(() => {
-                      const savedRating  = l.session_rating   // DB에 이미 저장된 값
-                      const pendingRating = logRatings[l.id]  // 현재 선택 중인 값
-                      const isSaving     = ratingSaving === l.id
-                      const displayRating = pendingRating || savedRating || 0
-                      return (
-                        <div style={{
-                          margin:'0 16px 16px',
-                          background:'#F7F8F4',
-                          border:'1px solid #E6E8E0',
-                          borderRadius:'12px',
-                          padding:'12px 14px',
-                        }}>
-                          <div style={{
-                            fontSize:'11px', fontWeight:700, color:'#111827',
-                            marginBottom:'10px', display:'flex', alignItems:'center', gap:'6px',
-                          }}>
-                            이번 수업은 어떠셨어요?
-                            {savedRating && !pendingRating && (
-                              <span style={{
-                                fontSize:'10px', fontWeight:600, padding:'1px 7px',
-                                borderRadius:'20px', background:'#4D7C0F', color:'#fff',
-                              }}>저장됨 {savedRating}/5</span>
-                            )}
-                          </div>
-                          <div style={{display:'flex', gap:'6px', marginBottom:'10px'}}>
-                            {[1,2,3,4,5].map(n => (
-                              <button
-                                key={n}
-                                onClick={() => setLogRatings(prev => ({ ...prev, [l.id]: n }))}
-                                style={{
-                                  flex:1, padding:'8px 0', borderRadius:'8px',
-                                  fontSize:'14px', fontWeight:700, cursor:'pointer',
-                                  fontFamily:'inherit', transition:'all 0.15s',
-                                  border: displayRating === n
-                                    ? '1.5px solid #111827'
-                                    : '1px solid #E6E8E0',
-                                  background: displayRating === n ? '#111827' : '#fff',
-                                  color: displayRating === n ? '#fff' : '#6B7280',
-                                  boxShadow: displayRating === n ? '0 2px 8px rgba(17,24,39,0.08)' : 'none',
-                                  transform: displayRating === n ? 'scale(1.06)' : 'scale(1)',
-                                }}>
-                                {n}
-                              </button>
-                            ))}
-                          </div>
-                          <button
-                            onClick={() => saveLogRating(l.id, pendingRating)}
-                            disabled={!pendingRating || isSaving}
-                            style={{
-                              width:'100%', padding:'9px', borderRadius:'10px',
-                              border:'none', fontSize:'12px', fontWeight:700,
-                              cursor: pendingRating && !isSaving ? 'pointer' : 'not-allowed',
-                              fontFamily:'inherit', transition:'all 0.2s',
-                              background: pendingRating
-                                ? '#C8F135'
-                                : '#E5E7EB',
-                              color: pendingRating ? '#111827' : '#9CA3AF',
-                              opacity: pendingRating && !isSaving ? 1 : 0.6,
-                              boxShadow: pendingRating ? '0 2px 8px rgba(17,24,39,0.08)' : 'none',
-                            }}>
-                            {isSaving ? '저장 중...' : pendingRating ? `${pendingRating}점으로 저장` : '점수를 선택해주세요'}
-                          </button>
-                        </div>
-                      )
-                    })()}
 
                   </div>
                 )}

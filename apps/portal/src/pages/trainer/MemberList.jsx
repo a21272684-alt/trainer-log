@@ -309,11 +309,10 @@ export default function MemberList({
                           </div>
                         ))}
                       </div>
-                      <div style={{fontWeight:700,color:'var(--text)',marginBottom:'6px'}}>3가지 신호로 0~100점 계산</div>
+                      <div style={{fontWeight:700,color:'var(--text)',marginBottom:'6px'}}>2가지 신호를 합해 100점 만점으로 계산</div>
                       <div style={{color:'var(--text-muted)',fontSize:'12px'}}>
-                        <b style={{color:'var(--text)'}}>출석 (0~40점)</b> — 마지막 출석 7·14·21일 경과, 최근 2주 출석 0회, 출석 빈도 절반 이상 감소<br/>
-                        <b style={{color:'var(--text)'}}>건강기록 (0~30점)</b> — 최근 2주 체중·수면 기록 없음, 기록 빈도 감소, 수면 품질 낮음<br/>
-                        <b style={{color:'var(--text)'}}>수업 평점 (0~30점)</b> — 최근 3회 평점 낮음, 이전보다 평점 급락
+                        <b style={{color:'var(--text)'}}>출석 (40점)</b> — 마지막 출석 7·14·21일 경과, 최근 2주 출석 0회, 출석 빈도 절반 이상 감소<br/>
+                        <b style={{color:'var(--text)'}}>건강기록 (30점)</b> — 최근 2주 체중·수면 기록 없음, 기록 빈도 감소, 수면 품질 낮음
                       </div>
                       <div style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'8px'}}>위험(50점 이상)·이탈 임박(75점 이상) 회원이 필터에 표시돼요.</div>
                     </div>
