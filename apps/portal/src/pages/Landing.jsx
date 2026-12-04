@@ -1641,11 +1641,15 @@ export default function Landing() {
         </div>
         <div style={{display:'flex',justifyContent:'center',gap:'20px',marginBottom:'14px'}}>
           <Link to="/terms" style={{fontSize:'11px',color:'#64748b',textDecoration:'none'}}>이용약관</Link>
-          <Link to="/privacy" style={{fontSize:'11px',color:'#64748b',textDecoration:'none'}}>개인정보처리방침</Link>
+          {/* 개인정보처리방침은 다른 링크와 구분되게 (개인정보보호법 · 작성지침) */}
+          <Link to="/privacy" style={{fontSize:'11px',color:'#cbd5e1',fontWeight:700,textDecoration:'none'}}>개인정보처리방침</Link>
           <Link to="/refund" style={{fontSize:'11px',color:'#64748b',textDecoration:'none'}}>환불정책</Link>
         </div>
-        <div style={{fontSize:'11px',color:'#475569',lineHeight:1.7,marginBottom:'12px'}}>
-          이루스케일즈 · 대표 윤준현<br/>
+        {/* 사업자 정보 (전자상거래법 제10조) — 주소 · 호스팅 제공자 · 사업자정보 확인 링크는 대표 확정 후 추가 */}
+        <div style={{fontSize:'11px',color:'#475569',lineHeight:1.8,marginBottom:'12px',wordBreak:'keep-all'}}>
+          상호 이루스케일즈 · 대표 윤준현<br/>
+          사업자등록번호 891-16-02496 · 통신판매업 신고 제2026-광주북구-1028호<br/>
+          전화 070-8648-0308 · 이메일 iruscales@ownapp.kr<br/>
           문의 <a href="https://pf.kakao.com/_ZGTKX" target="_blank" rel="noopener noreferrer" style={{color:'#64748b',textDecoration:'none',fontWeight:600}}>카카오톡 @ownapp</a>
         </div>
       </footer>

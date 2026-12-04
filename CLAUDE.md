@@ -44,6 +44,21 @@ Copy-Item ..\..\..\..\.env -Destination . -ErrorAction SilentlyContinue
 ### `.env` 변경 후 dev server 재시작
 Vite 6 는 보통 `.env` 변경을 감지해 자동 재시작하지만, **worktree 새로 생성 직후엔 dev server 가 이미 throw 된 상태**라 자동 reload 가 동작하지 않습니다. 수동으로 dev server 멈췄다가 `npm run dev` 다시 실행.
 
+## ⚠️ 기능 작업 전 법적 문서 확인 (2026-12-04 대표 지시, 필수)
+기능을 추가 · 변경 · 삭제하는 작업은 **시작 전에** 아래 문서가 바뀔 앱 구조와 어긋나는지 확인한다. 어긋나면 같은 PR 에서 문서도 고치거나, 작업 전에 대표에게 먼저 알린다.
+
+| 문서 | 파일 | 특히 볼 것 |
+|---|---|---|
+| 이용약관 | `apps/portal/src/pages/Terms.jsx` | 서비스 기능 설명 · 유료/무료 · AI 기능 · 회사 정보 |
+| 개인정보처리방침 | `apps/portal/src/pages/Privacy.jsx` | 수집 항목 · 외부 전송(국외 이전 · 위탁 · 분석 도구) · 보관 기간 · 보호책임자 연락처 |
+| 환불정책 | `apps/portal/src/pages/Refund.jsx` | 결제 · 환불 조건 |
+| 계정 삭제 안내 | `apps/portal/src/pages/AccountDeletion.jsx` | 삭제되는 데이터 · 보관 정보 |
+| 랜딩 · 검색 요약 | `apps/portal/src/pages/Landing.jsx` 푸터 · FAQ, `apps/portal/index.html` 숨김 요약, `apps/portal/public/llms.txt` | 기능 설명 문구 · 사업자 정보 |
+
+- 새로 수집하는 정보, 새 외부 서비스(분석 · 결제 · AI 등), 없어지는 기능, 유료화 범위 변경은 거의 항상 위 문서 수정이 필요하다.
+- 약관 · 개인정보처리방침의 **내용 변경**(이용자 권리 · 수집 항목 등)은 시행 7일 전(불리하거나 중대하면 30일 전) 공지가 필요하다 → 반영 전에 대표에게 알린다. 오타 · 연락처 같은 사실 정보 갱신은 공지 없이 고친다.
+- 사업자 정보(상호 · 대표 · 사업자등록번호 891-16-02496 · 통신판매업 제2026-광주북구-1028호 · 전화 · 이메일 · 주소)는 푸터 · 약관 제1조의2 · 개인정보처리방침 제11조가 서로 같아야 한다.
+
 ## 디렉토리 구조
 
 ```
