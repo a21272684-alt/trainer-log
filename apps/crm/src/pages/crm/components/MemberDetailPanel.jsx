@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import { parseISO, addDays, addMonths, endOfMonth, format } from 'date-fns'
 import { supabase } from '@trainer-log/shared/lib/supabase'
-import { computeRiskScore, RISK_LEVELS } from '@trainer-log/shared/lib/churnRisk'
+import { RISK_LEVELS } from '@trainer-log/shared/lib/churnRisk'
+import { loadMemberRisk } from '../lib/riskScores'
 import { useToast } from './CrmToast'
 import Modal from './CrmModal'
 import CrmIcon from './CrmIcon'
@@ -302,7 +303,7 @@ export default function MemberDetailPanel({ member, stat, trainer, gymId, curren
   const [payments, setPayments]   = useState(null)
   const [lockers,  setLockers]    = useState(null)
   const [riskData, setRiskData]   = useState(null)
-  const [analyzing, setAnalyzing] = useState(false)
+  const [riskLoading, setRiskLoading] = useState(true)
   const [refundTarget, setRefundTarget] = useState(null)
 
   const p   = passSummary(member, stat)
@@ -336,34 +337,16 @@ export default function MemberDetailPanel({ member, stat, trainer, gymId, curren
     setLockers(data || [])
   }
 
+  // 이탈 위험 — 회원을 열면 바로 계산 (트레이너 앱과 같은 점수, 최근 60일 출석 · 건강기록)
   async function loadRisk() {
+    setRiskLoading(true)
     try {
-      const { data } = await supabase.from('member_risk_scores')
-        .select('*').eq('member_id', member.id).maybeSingle()
-      setRiskData(data || null)
+      setRiskData(await loadMemberRisk(member))
     } catch (e) {
       console.error('[loadRisk]', e)
       setRiskData(null)
-    }
-  }
-
-  // 분석 결과는 화면에만 표시 (저장 권한 없음)
-  async function analyzeRisk() {
-    setAnalyzing(true)
-    try {
-      const [logsRes, healthRes, attendRes] = await Promise.all([
-        supabase.from('logs').select('*').eq('member_id', member.id).order('created_at', { ascending: false }).limit(100),
-        supabase.from('health_records').select('*').eq('member_id', member.id).order('record_date', { ascending: false }).limit(60),
-        supabase.from('attendance').select('*').eq('member_id', member.id),
-      ])
-      const r = computeRiskScore(member, logsRes.data || [], healthRes.data || [], attendRes.data || [])
-      setRiskData({ ...r, risk_score: r.riskScore, risk_level: r.riskLevel })
-      showToast('분석을 마쳤어요 · 결과는 이 화면에만 보여요')
-    } catch (e) {
-      console.error('[analyzeRisk]', e)
-      showToast('이탈 위험 분석 중 오류가 생겼어요')
     } finally {
-      setAnalyzing(false)
+      setRiskLoading(false)
     }
   }
 
@@ -521,12 +504,9 @@ export default function MemberDetailPanel({ member, stat, trainer, gymId, curren
                 </div>
               )
             })() : (
-              <div className="rev-empty">아직 분석 전이에요. 아래 버튼을 눌러 분석해 주세요.</div>
+              <div className="rev-empty">{riskLoading ? '계산 중…' : '이탈 위험을 계산하지 못했어요. 잠시 후 다시 열어 주세요.'}</div>
             )}
-            <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '12px' }}
-              onClick={analyzeRisk} disabled={analyzing}>
-              {analyzing ? '분석 중…' : '이탈 위험 분석'}
-            </button>
+            <p style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '10px' }}>회원을 열면 바로 계산돼요 · 최근 60일 출석 · 체중 · 수면 기록 기준 (트레이너 앱과 같은 점수)</p>
           </section>
         )}
       </div>

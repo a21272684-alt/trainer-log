@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '@trainer-log/shared/lib/supabase'
+import { loadRiskMap } from '../lib/riskScores'
 import CrmIcon from '../components/CrmIcon'
 import {
   memberStatus, remainOf, daysUntil, LONG_ABSENT_DAYS, EXPIRING_SESSIONS, EXPIRING_DAYS,
@@ -133,16 +134,13 @@ export default function DashboardTab({
 
   async function load() {
     setLoading(true)
-    const ids = members.map(m => m.id)
     const [sch, stats, absent, rev, revPrev, risk, att] = await Promise.all([
       supabase.rpc('crm_gym_schedule', { p_gym_id: gymId, p_from: r.weekFrom, p_to: r.weekTo }),
       supabase.rpc('crm_member_stats', { p_gym_id: gymId }),
       supabase.rpc('crm_long_absent', { p_gym_id: gymId, p_days: LONG_ABSENT_DAYS }),
       supabase.rpc('crm_revenue_report', { p_gym_id: gymId, p_from: r.monthFrom, p_to: r.today }),
       supabase.rpc('crm_revenue_report', { p_gym_id: gymId, p_from: r.prevFrom, p_to: r.prevTo }),
-      ids.length
-        ? supabase.from('member_risk_scores').select('member_id, risk_level, risk_score, flags').in('member_id', ids)
-        : Promise.resolve({ data: [] }),
+      loadRiskMap(members).then(m => ({ data: Object.values(m) })),
       supabase.rpc('crm_attendance_day', { p_gym_id: gymId, p_date: r.today }),
     ])
     for (const [k, res] of Object.entries({ sch, stats, absent, rev, revPrev, risk, att })) {
