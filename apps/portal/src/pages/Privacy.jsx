@@ -247,7 +247,7 @@ function FallbackPrivacy() {
         <p style={S.p}>회사는 개인정보 보호와 관련된 이용자의 의견 청취 및 불만 처리를 위해 다음과 같이 보호책임자를 지정합니다.</p>
         <ul style={S.ul}>
           <li style={S.li}><strong>상호</strong>: 이루스케일즈</li>
-          <li style={S.li}><strong>개인정보 보호책임자</strong>: 윤준현 (대표)</li>
+          <li style={S.li}><strong>개인정보 보호책임자</strong>: 윤준현 (대표) · 전화 070-8648-0308 · 이메일 iruscales@ownapp.kr</li>
           <li style={S.li}><strong>문의 채널</strong>: 카카오톡 채널 <strong>@ownapp</strong> (<a href="https://pf.kakao.com/_ZGTKX" target="_blank" rel="noopener noreferrer" style={{ color: '#2563eb', fontWeight: 600 }}>https://pf.kakao.com/_ZGTKX</a>) — 서비스 내 "1:1 문의" 버튼 또는 푸터 링크</li>
           <li style={S.li}><strong>응답 시한</strong>: 영업일 기준 3일 이내 1차 회신, 처리 완료까지 최대 30일</li>
         </ul>
